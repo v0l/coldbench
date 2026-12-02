@@ -17,8 +17,10 @@ The devices are driven by `crates/hww`, written here. It does not use Python HWI
 reports what the person must do on the device (`PinOnDevice`, `Confirm(..)`) and can be cancelled
 while it waits.
 
-On Linux each device needs its udev rules (HWI ships them in `hwilib/udev`) and your user in the
-`plugdev` and `dialout` groups.
+On Linux the udev rules in `packaging/linux/60-coldbench.rules` give the logged in user the
+device with no group or root (`uaccess`). The deb installs them to `/usr/lib/udev/rules.d/` and
+the tarball carries the file: copy it there and run `sudo udevadm control --reload` then
+replug the device. `scripts/test-udev.sh` checks the file with `udevadm verify`.
 
 ## Use
 
