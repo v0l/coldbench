@@ -57,3 +57,10 @@ opt-level = 1
 
 [profile.dev.package."*"]
 opt-level = 2
+
+[package.metadata.deb]
+assets = [
+    ["target/release/coldbench", "usr/bin/", "755"],
+    ["packaging/linux/60-coldbench.rules", "usr/lib/udev/rules.d/", "644"],
+    ["README.md", "usr/share/doc/coldbench/", "644"],
+]

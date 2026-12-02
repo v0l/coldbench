@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Udev rules for Jade, Coldcard and Trezor (`packaging/linux/60-coldbench.rules`) in the deb and the Linux tarball.
+
 ## [0.3.0] - 2026-11-16
 
 - Chain analysis heuristics (change detection, common input ownership, coinjoin detection, wallet fingerprinting, payout shapes, ported from TRACEY) run on your own transactions. Coins an analyst could link are flagged, and the send screen shows what an analyst would see before you sign. Transaction building and Stonewall avoid the shapes they flag.

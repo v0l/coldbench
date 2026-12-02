@@ -26,3 +26,12 @@ fn desktop_build_uses_the_system_clipboard_and_opens_links() {
         );
     }
 }
+
+#[test]
+fn udev_rules_verify_and_match_the_supported_signers() {
+    let status = Command::new("bash")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/test-udev.sh"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
