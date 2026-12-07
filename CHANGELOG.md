@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## [0.3.1] - 2026-12-08
+
 - Udev rules for Jade, Coldcard and Trezor (`packaging/linux/60-coldbench.rules`) in the deb and the Linux tarball.
+- Each release now ships a source archive with its checksum.
 
 ## [0.3.0] - 2026-11-16
 
