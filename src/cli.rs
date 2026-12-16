@@ -747,6 +747,7 @@ fn burst(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
             let bytes: u64 = n.parse().map_err(|_| format!("{n} is not a number of bytes"))?;
             logging::remember(dir, bytes).map_err(|e| e.to_string())?;
             println!("the burst is remembered as {bytes}, rolls at {}", logging::roll_at_bytes(dir));
+            println!("biggest file now {}", logging::measure(dir));
             Ok(())
         }
     }
