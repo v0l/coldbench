@@ -360,7 +360,7 @@ fn check(dir: &Path, args: &[String], json: bool, log: Option<&Path>) -> Result<
             None => println!("devices not asked, give --devices to ask"),
         }
     }
-    let wrong = locked.len() > 0 || accounts.is_empty();
+    let wrong = !locked.is_empty() || accounts.is_empty();
     if wrong {
         return Err("something to look at: an encrypted wallet, or no wallet at all".to_string());
     }
