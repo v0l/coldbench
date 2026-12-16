@@ -773,7 +773,7 @@ fn keep(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
         }
         Some(n) => {
             let files: u32 = n.parse().map_err(|_| format!("{n} is not a number of files"))?;
-            s.set("log_keep", &n.to_string())?;
+            s.set("log_keep", n)?;
             println!("{files} file(s) kept from now on");
             Ok(())
         }
