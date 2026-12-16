@@ -198,7 +198,7 @@ mod tests {
                 ("text in a sentence", text(&format!("the key was {secret}, and it is long")).to_string()),
                 ("xpub", parsed.as_ref().map(xpub).unwrap_or_default()),
                 ("psbt", psbts.as_ref().map(|p| psbt(p)).unwrap_or_default()),
-                ("device", redact::device("Jade", "Jade Plus", "1.2.3", "deadbeef", Some(&secret))),
+                ("device", device("Jade", "Jade Plus", "1.2.3", "deadbeef", Some(&secret))),
             ];
             for (where_from, line) in routes {
                 for piece in &pieces {

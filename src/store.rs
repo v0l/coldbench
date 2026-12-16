@@ -132,7 +132,7 @@ impl Store {
     /// The store in `dir`, seeded from the seed file beside it when there is no store yet.
     pub fn open(dir: &Path) -> Store {
         let path = dir.join(FILE);
-        let mut s = Self::at(&path);
+        let s = Self::at(&path);
         if s.seeded {
             if let Err(e) = write(&path, &s.settings) {
                 tracing::warn!(why = %crate::redact::text(&e), "the settings seed could not be written into the store");
