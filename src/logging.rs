@@ -138,7 +138,7 @@ pub fn roll_at_bytes(dir: &Path) -> u64 {
 }
 
 #[cfg(unix)]
-fn block_size(p: PathBuf) -> u64 {
+pub fn block_size(p: PathBuf) -> u64 {
     std::fs::metadata(p).ok().and_then(|m| stat_blksize(&m)).filter(|b| *b > 0).unwrap_or(4096)
 }
 
@@ -153,7 +153,7 @@ fn stat_blksize(_: &std::fs::Metadata) -> Option<u64> {
 }
 
 #[cfg(not(unix))]
-fn block_size(_: PathBuf) -> u64 {
+pub fn block_size(_: PathBuf) -> u64 {
     4096
 }
 
