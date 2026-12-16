@@ -934,6 +934,13 @@ impl App {
                 } else {
                     note(ui, "Your servers see every address of this wallet unless you list several run by different people.", WARN);
                 }
+                row_help(ui, "worth", "Show what an amount is worth beside it, when a currency is chosen.", |ui| {
+                    let on = self.settings.worth;
+                    if ui.selectable_label(on, if on { "worth is shown" } else { "worth is off" }).clicked() {
+                        self.settings.worth = !on;
+                        self.save_config();
+                    }
+                });
                 ui.horizontal(|ui| {
                     let ok = typed.iter().all(|(_, p)| p.is_some());
                     save_server = ui.add(Key::new("save and sync").solid(READOUT).enabled(ok)).clicked();

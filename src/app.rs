@@ -2,6 +2,7 @@
 
 use crate::engine::{Account, Built, Meta, network_name};
 use crate::net::{self, Fees, Prices};
+use crate::store::Settings;
 use crate::units::{self, Unit};
 use crate::work::{self, Ask, Cancel, Event, Hub, Inbox, Op, Outcome};
 use bdk_wallet::bitcoin::bip32::Fingerprint;
@@ -10,7 +11,6 @@ use bdk_wallet::KeychainKind;
 use egui::{Margin, RichText, Stroke};
 use egui_bench::prelude::*;
 use hww::{Found, Kind, Notice, Script};
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -182,17 +182,6 @@ pub enum Pending {
     Broadcast { file: PathBuf, label: String },
 }
 
-#[derive(Serialize, Deserialize, Default)]
-struct Config {
-    #[serde(default)]
-    unit: Unit,
-    #[serde(default)]
-    last: Option<PathBuf>,
-    /// The currency to show values in; none asks no one for a price.
-    #[serde(default)]
-    fiat: Option<String>,
-}
-
 /// What the screens show for the open wallet, rebuilt when the wallet changes.
 pub struct Views {
     pub key: (usize, u64),
@@ -213,6 +202,8 @@ pub struct App {
     pub pending: HashMap<u64, Pending>,
 
     pub dir: PathBuf,
+    store_path: PathBuf,
+    pub settings: Settings,
     pub accounts: Vec<Account>,
     pub current: Option<usize>,
     pub tab: Tab,
@@ -286,11 +277,9 @@ impl Tab {
 
 impl App {
     pub fn new(ctx: &egui::Context, dir: PathBuf) -> App {
+        let settings = crate::Store::open(&dir);
         let (hub, inbox) = work::hub(ctx, Some(dir.join("pins.json")));
-        let config: Config = std::fs::read_to_string(dir.join("config.json"))
-            .ok()
-            .and_then(|t| serde_json::from_str(&t).ok())
-            .unwrap_or_default();
+        let config = settings.settings().clone();
         let mut app = App {
             tx_links: false,
             traced: None,
@@ -300,6 +289,8 @@ impl App {
             next: 1,
             pending: HashMap::new(),
             dir: dir.clone(),
+            store_path: dir.join(crate::store::FILE),
+            settings: config.clone(),
             accounts: Vec::new(),
             current: None,
             tab: Tab::Transactions,
@@ -340,13 +331,17 @@ impl App {
             pw: PasswordEdit::default(),
         };
         app.load_all();
-        let last = config.last.clone().and_then(|p| app.accounts.iter().position(|a| a.file() == p));
+        let last = config.last.as_ref().and_then(|p| app.accounts.iter().position(|a| a.file().file_name().is_some_and(|f| f == p.as_str())));
         if let Some(i) = last.or(if app.accounts.is_empty() { None } else { Some(0) }) {
             app.select(i);
         }
         // An encrypted wallet that was the last one open asks for its password right away; with
         // nothing else to show, so does the first one.
-        let ask = config.last.clone().filter(|p| app.locked.contains(p)).or(if app.accounts.is_empty() { app.locked.first().cloned() } else { None });
+        let ask = config
+            .last
+            .as_ref()
+            .and_then(|p| app.locked.iter().find(|f| f.file_name().is_some_and(|n| n == p.as_str())).cloned())
+            .or(if app.accounts.is_empty() { app.locked.first().cloned() } else { None });
         app.unlock = ask.map(|file| Unlock { file, password: String::new(), error: None });
         app
     }
@@ -369,8 +364,11 @@ impl App {
         }
     }
 
-    /// What `sats` are worth now, when a currency is chosen and priced.
+    /// What `sats` are worth now, when a currency is chosen, priced, and the setting is on.
     pub fn worth(&self, sats: i64) -> Option<String> {
+        if !self.settings.worth {
+            return None;
+        }
         let (price, code) = self.price()?;
         Some(units::fiat(sats, price, &code))
     }
@@ -399,16 +397,22 @@ impl App {
         self.accounts.sort_by_key(|a| a.meta.created);
     }
 
+    /// Write what the window changed to the settings store, which is the source of truth.
     pub fn save_config(&self) {
-        let config = Config {
-            unit: self.unit,
-            fiat: self.fiat.clone(),
-            last: self.current.map(|i| self.accounts[i].file().to_path_buf()),
-        };
-        let _ = std::fs::create_dir_all(&self.dir);
-        if let Ok(t) = serde_json::to_string_pretty(&config) {
-            let _ = std::fs::write(self.dir.join("config.json"), t);
-        }
+        let unit = self.unit;
+        let fiat = self.fiat.clone();
+        let last = self.current.map(|i| self.accounts[i].file().file_name().map(|f| f.to_string_lossy().to_string())).flatten();
+        let path = self.store_path.clone();
+        let log_level = self.settings.log_level.clone();
+        let parallel = self.settings.parallel;
+        let worth = self.settings.worth;
+        let spread = self.settings.spread;
+        std::thread::spawn(move || {
+            let settings = crate::store::Settings { unit, fiat, last, log_level, parallel, worth, spread };
+            if let Err(e) = crate::store::write(&path, &settings) {
+                tracing::warn!(why = %crate::redact::text(&e), "the settings could not be written");
+            }
+        });
     }
 
     pub fn id(&mut self) -> u64 {

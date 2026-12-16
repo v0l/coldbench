@@ -8,10 +8,10 @@ use bdk_wallet::bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 use bdk_wallet::bitcoin::{Network, Psbt, Transaction, Txid};
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
 use hww::{Found, Info, Kind, Notice, Passphrase, Prompt, Script};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 /// A question for the person, answered by sending on the channel. Dropping it cancels.
@@ -102,13 +102,34 @@ pub fn hub(ctx: &egui::Context, pin_file: Option<PathBuf>) -> (Hub, Inbox) {
         .thread_name("net")
         .build()
         .expect("a tokio runtime starts");
-    let pins: std::collections::HashMap<String, String> = pin_file
-        .as_ref()
-        .and_then(|f| std::fs::read_to_string(f).ok())
-        .and_then(|t| serde_json::from_str(&t).ok())
-        .unwrap_or_default();
-    let hub = Hub { tx, ctx: ctx.clone(), rt: Arc::new(rt), pins: Arc::new(std::sync::Mutex::new(pins)), pin_file };
+    let pins = load_pins(pin_file.as_deref());
+    let hub = Hub { tx, ctx: ctx.clone(), rt: Arc::new(rt), pins, pin_file };
     (hub, Inbox { rx })
+}
+
+/// The certificate pins of the Electrum servers, kept between runs so a server is not asked to
+/// prove itself again, and refused if it changes its certificate. One of these is shared by the
+/// running connections and by the file they are read from and written back to.
+pub type Pins = Arc<Mutex<std::collections::HashMap<String, String>>>;
+
+/// Read the pins from `file`, when there are any.
+pub fn load_pins(file: Option<&Path>) -> Pins {
+    let map: std::collections::HashMap<String, String> =
+        file.and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if !map.is_empty() {
+        tracing::debug!(servers = map.len(), "the server pins were read");
+    }
+    Arc::new(Mutex::new(map))
+}
+
+/// Write the pins back to `file`, when there is one to write to.
+pub fn save_pins(pins: &Pins, file: Option<&Path>) {
+    let Some(f) = file else { return };
+    let guard: MutexGuard<'_, std::collections::HashMap<String, String>> = pins.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(t) = serde_json::to_string_pretty(&*guard) else { return };
+    if let Err(e) = std::fs::write(f, t) {
+        tracing::warn!(why = %crate::redact::text(&e.to_string()), "the server pins could not be written");
+    }
 }
 
 /// Set from the UI to give up on a running job.
@@ -181,7 +202,12 @@ impl Hub {
     }
 
     pub fn scan_devices(&self, id: u64) {
-        self.spawn(id, Cancel::default(), |_| Outcome::Devices(hww::enumerate()));
+        self.spawn(id, Cancel::default(), |_| {
+            let t = crate::logging::Took::new("scan devices");
+            let found = hww::enumerate();
+            t.done(format!("{} device(s)", found.len()));
+            Outcome::Devices(found)
+        });
     }
 
     /// Find a device (the one given, or any of `kind`), open and unlock it, check it holds the
@@ -198,22 +224,40 @@ impl Hub {
         op: Op,
     ) {
         self.spawn(id, cancel, move |link| {
+            let t = crate::logging::Took::new(match &op {
+                Op::Identify { .. } => "device identify",
+                Op::Show { .. } => "device show address",
+                Op::Sign(_) => "device sign",
+                Op::Message { .. } => "device sign message",
+            });
             let candidates: Vec<Found> = match chosen {
                 Some(f) => vec![f],
                 None => hww::enumerate_fresh().into_iter().filter(|f| Some(f.kind) == kind || kind.is_none()).collect(),
             };
             if candidates.is_empty() {
                 let what = kind.map(|k| k.label()).unwrap_or("hardware wallet");
+                t.failed(&format!("no {what} found"));
                 return Outcome::Failed(format!("no {what} found, plug it in and try again"));
             }
             let mut wrong = Vec::new();
             for found in candidates {
                 let mut signer = match hww::open(&found, network, link) {
                     Ok(s) => s,
-                    Err(e) if e.is_cancel() => return Outcome::Cancelled,
-                    Err(e) => return Outcome::Failed(e.to_string()),
+                    Err(e) if e.is_cancel() => {
+                        t.failed("cancelled");
+                        return Outcome::Cancelled;
+                    }
+                    Err(e) => {
+                        t.failed(&e.to_string());
+                        return Outcome::Failed(e.to_string());
+                    }
                 };
-                let fp = signer.info().fingerprint;
+                let info = signer.info();
+                tracing::info!(
+                    device = %crate::redact::device(info.kind.label(), &info.model, &info.firmware, &info.fingerprint.to_string(), info.label.as_deref()),
+                    "the device is open"
+                );
+                let fp = info.fingerprint;
                 if expect.is_some_and(|x| x != fp) {
                     wrong.push(fp.to_string());
                     continue;
@@ -221,24 +265,36 @@ impl Hub {
                 let r = match &op {
                     Op::Identify { script, account } => {
                         let path = hww::account_path(*script, network, *account);
-                        signer
-                            .xpub(&path, link)
-                            .map(|xpub| Outcome::Identified { info: signer.info().clone(), xpub })
+                        signer.xpub(&path, link).map(|x| Outcome::Identified { info: signer.info().clone(), xpub: x })
                     }
-                    Op::Show { script, path } => {
-                        signer.show_address(*script, path, link).map(Outcome::Address)
-                    }
+                    Op::Show { script, path } => signer.show_address(*script, path, link).map(Outcome::Address),
                     Op::Sign(psbt) => signer.sign_psbt(psbt.clone(), link).map(Outcome::Signed),
-                    Op::Message { script, path, address, text } => signer
-                        .sign_message(*script, path, text, link)
-                        .map(|signature| Outcome::Message { address: address.clone(), signature }),
+                    Op::Message { script, path, address, text } =>
+                        signer.sign_message(*script, path, text, link).map(|signature| Outcome::Message { address: address.clone(), signature }),
                 };
                 return match r {
-                    Ok(o) => o,
-                    Err(e) if e.is_cancel() && link.cancel.is_cancelled() => Outcome::Cancelled,
-                    Err(e) => Outcome::Failed(e.to_string()),
+                    Ok(o) => {
+                        match &o {
+                            Outcome::Identified { info, xpub } => tracing::info!(device = %crate::redact::device(info.kind.label(), &info.model, &info.firmware, &info.fingerprint.to_string(), info.label.as_deref()), key = %crate::redact::xpub(xpub), "the wallet's key was read"),
+                            Outcome::Signed(p) => tracing::info!(what = %crate::redact::psbt(p), "the device signed it"),
+                            Outcome::Address(a) => tracing::info!(address = %crate::redact::text(a), "the address was shown on the device"),
+                            Outcome::Message { signature, .. } => tracing::info!(signature = %crate::redact::text(signature), "the message was signed"),
+                            _ => {}
+                        }
+                        t.done("done");
+                        o
+                    }
+                    Err(e) if e.is_cancel() && link.cancel.is_cancelled() => {
+                        t.failed("cancelled");
+                        Outcome::Cancelled
+                    }
+                    Err(e) => {
+                        t.failed(&e.to_string());
+                        Outcome::Failed(e.to_string())
+                    }
                 };
             }
+            t.failed("the device holds other keys");
             Outcome::Failed(format!(
                 "the device plugged in holds other keys (fingerprint {}), this wallet was made with {}. If it uses a passphrase, check you entered the right one (or none)",
                 wrong.join(", "),
@@ -248,11 +304,7 @@ impl Hub {
     }
 
     fn save_pins(&self) {
-        let Some(f) = &self.pin_file else { return };
-        let pins = self.pins.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        if let Ok(t) = serde_json::to_string_pretty(&pins) {
-            let _ = std::fs::write(f, t);
-        }
+        crate::work::save_pins(&self.pins, self.pin_file.as_deref());
     }
 
     fn pool(&self, servers: Vec<crate::net::servers::Server>, network: Network, salt: &[u8], parallel: usize) -> Result<crate::net::Pool, String> {
@@ -264,16 +316,29 @@ impl Hub {
     pub fn scan(&self, id: u64, job: SyncJob) {
         let hub = self.clone();
         self.spawn(id, Cancel::default(), move |link| {
+            let t = crate::logging::Took::new("sync");
+            let count = job.servers.len();
+            let network_name = crate::engine::network_name(job.network);
             let pool = match hub.pool(job.servers, job.network, &job.salt, job.parallel) {
                 Ok(p) => p,
-                Err(e) => return Outcome::Failed(e),
+                Err(e) => {
+                    t.failed(&e);
+                    return Outcome::Failed(e);
+                }
             };
+            tracing::info!(servers = count, network = %network_name, "the servers were reached");
             let progress = |n| link.send(Event::Progress(id, n));
             let r = hub.rt.block_on(pool.scan(job.request, crate::engine::GAP, job.known, job.anchored, job.floor, progress));
             let report = pool.report.lock().unwrap_or_else(|e| e.into_inner()).clone();
             match r {
-                Ok(r) => Outcome::Scanned(job.file, Box::new(r), report),
-                Err(e) => Outcome::Failed(e),
+                Ok(r) => {
+                    t.done(format!("{} addresses, {} with a proof, {} operators", report.addresses, report.verified, report.spread.len()));
+                    Outcome::Scanned(job.file, Box::new(r), report)
+                }
+                Err(e) => {
+                    t.failed(&e);
+                    Outcome::Failed(e)
+                }
             }
         });
     }
@@ -281,13 +346,23 @@ impl Hub {
     pub fn fees(&self, id: u64, servers: Vec<crate::net::servers::Server>, network: Network) {
         let hub = self.clone();
         self.spawn(id, Cancel::default(), move |_| {
+            let t = crate::logging::Took::new("fees");
             let pool = match hub.pool(servers, network, b"fees", 4) {
                 Ok(p) => p,
-                Err(e) => return Outcome::Failed(e),
+                Err(e) => {
+                    t.failed(&e);
+                    return Outcome::Failed(e);
+                }
             };
             match hub.rt.block_on(pool.fees()) {
-                Ok(f) => Outcome::Fees(f),
-                Err(e) => Outcome::Failed(e),
+                Ok(f) => {
+                    t.done(format!("{} sat/vB for the next block", f.fast));
+                    Outcome::Fees(f)
+                }
+                Err(e) => {
+                    t.failed(&e);
+                    Outcome::Failed(e)
+                }
             }
         });
     }
@@ -319,13 +394,23 @@ impl Hub {
     pub fn broadcast(&self, id: u64, servers: Vec<crate::net::servers::Server>, network: Network, salt: Vec<u8>, tx: Transaction, hint: bdk_wallet::bitcoin::ScriptBuf) {
         let hub = self.clone();
         self.spawn(id, Cancel::default(), move |_| {
+            let t = crate::logging::Took::new("broadcast");
             let pool = match hub.pool(servers, network, &salt, 4) {
                 Ok(p) => p,
-                Err(e) => return Outcome::Failed(e),
+                Err(e) => {
+                    t.failed(&e);
+                    return Outcome::Failed(e);
+                }
             };
             match hub.rt.block_on(pool.broadcast(&tx, &hint)) {
-                Ok(txid) => Outcome::Broadcast(txid),
-                Err(e) => Outcome::Failed(e),
+                Ok(txid) => {
+                    t.done(format!("{txid}"));
+                    Outcome::Broadcast(txid)
+                }
+                Err(e) => {
+                    t.failed(&e);
+                    Outcome::Failed(e)
+                }
             }
         });
     }
