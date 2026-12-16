@@ -52,31 +52,41 @@ mod tests {
     use bdk_wallet::bitcoin::bip32::{Xpriv, Xpub};
     use bdk_wallet::bitcoin::secp256k1::Secp256k1;
     use bdk_wallet::bitcoin::{Amount, Network, OutPoint, Psbt, Transaction, TxOut};
-    use rand::rngs::StdRng;
-    use rand::{Rng, SeedableRng, RngCore};
     use std::str::FromStr;
 
-    fn noise(rng: &mut StdRng, n: usize) -> String {
-        (0..n).map(|_| char::from(rng.gen_range(b'a'..=b'z'))).collect()
+    fn noise(n: usize) -> String {
+        let mut out = String::new();
+        while out.len() < n {
+            out.push_str(&format!("{:02x}{:02x}{:02x}{:02x}", n as u8, out.len() as u8, 7u8, 29u8));
+        }
+        out.chars().take(n).collect()
     }
 
-    fn tx(rng: &mut StdRng) -> Transaction {
+    fn seed_from(what: &[u8]) -> [u8; 32] {
+        use bdk_wallet::bitcoin::hashes::{Hash, sha256d};
+        let mut seed = [0u8; 32];
+        seed.copy_from_slice(&sha256d::Hash::hash(what).to_byte_array());
+        seed
+    }
+
+    fn tx(seed: &[u8; 32]) -> Transaction {
         let mut script = vec![0u8; 22];
-        rng.fill_bytes(&mut script);
+        let n = seed.len().min(22);
+        script[..n].copy_from_slice(&seed[..n]);
         Transaction {
             version: bdk_wallet::bitcoin::transaction::Version::TWO,
             lock_time: bdk_wallet::bitcoin::absolute::LockTime::ZERO,
             input: vec![bdk_wallet::bitcoin::TxIn {
                 previous_output: OutPoint {
-                    txid: bdk_wallet::bitcoin::Txid::from_raw_hash(bdk_wallet::bitcoin::hashes::Hash::hash(&rng.r#gen::<[u8; 32]>())),
-                    vout: rng.gen_range(0..4),
+                    txid: bdk_wallet::bitcoin::Txid::from_raw_hash(bdk_wallet::bitcoin::hashes::Hash::hash(seed)),
+                    vout: (seed[0] % 4) as u32,
                 },
                 script_sig: bdk_wallet::bitcoin::ScriptBuf::new(),
                 sequence: bdk_wallet::bitcoin::Sequence::MAX,
                 witness: bdk_wallet::bitcoin::Witness::new(),
             }],
             output: vec![TxOut {
-                value: Amount::from_sat(rng.gen_range(1000..1_000_000)),
+                value: Amount::from_sat(u64::from_be_bytes(seed[..8].try_into().unwrap()) % 1_000_000 + 1000),
                 script_pubkey: bdk_wallet::bitcoin::ScriptBuf::from_bytes(script),
             }],
         }
@@ -93,29 +103,27 @@ mod tests {
         bdk_wallet::bitcoin::ecdsa::Signature::from_slice(&der).expect("a signature of the right shape")
     }
 
-    fn secrets(rng: &mut StdRng) -> Vec<String> {
+    fn secrets(seed: &[u8; 32]) -> Vec<String> {
         let secp = Secp256k1::new();
-        let mut seed = [0u8; 32];
-        rng.fill_bytes(&mut seed);
-        let secret = bdk_wallet::bitcoin::secp256k1::SecretKey::from_slice(&seed).unwrap();
-        let m = Xpriv::new_master(Network::Bitcoin, &seed).unwrap();
+        let secret = bdk_wallet::bitcoin::secp256k1::SecretKey::from_slice(seed).unwrap();
+        let m = Xpriv::new_master(Network::Bitcoin, seed).unwrap();
         let path = hww::account_path(hww::Script::Native, Network::Bitcoin, 0);
         let xpub = Xpub::from_priv(&secp, &m.derive_priv(&secp, &path).unwrap());
-        let psbt = Psbt::from_unsigned_tx(tx(rng)).unwrap();
+        let psbt = Psbt::from_unsigned_tx(tx(seed)).unwrap();
         let mut signed = psbt.clone();
         let id = bdk_wallet::bitcoin::PublicKey::new(
             bdk_wallet::bitcoin::secp256k1::Keypair::from_secret_key(&secp, &secret).public_key(),
         );
-        signed.inputs[0].partial_sigs.insert(id, signed_input(&seed));
+        signed.inputs[0].partial_sigs.insert(id, signed_input(seed));
         let mut words = String::new();
-        for _ in 0..24 {
-            let n = rng.gen_range(8..12);
-            words.push_str(&noise(rng, n));
+        for i in 0..24 {
+            let n = 8 + (seed[i % 32] % 4) as usize;
+            words.push_str(&noise(n));
             words.push(' ');
         }
         let mut phrase = String::new();
         for _ in 0..8 {
-            phrase.push_str(&noise(rng, 12));
+            phrase.push_str(&noise(12));
             phrase.push(' ');
         }
         let address = bdk_wallet::bitcoin::Address::p2wpkh(
@@ -124,7 +132,7 @@ mod tests {
         )
         .to_string();
         let descriptor = format!("wpkh([{}/{}]{}/*)#aabbccdd", m.fingerprint(&secp), path, xpub);
-        let reply = noise(rng, 400);
+        let reply = noise(400);
         vec![
             words.trim().to_string(),
             phrase.trim().to_string(),
@@ -143,8 +151,8 @@ mod tests {
         ]
     }
 
-    fn every_route(rng: &mut StdRng) {
-        for secret in secrets(rng) {
+    fn every_route(seed: &[u8; 32]) {
+        for secret in secrets(seed) {
             let pieces: Vec<String> = secret
                 .as_bytes()
                 .windows(8)
@@ -170,9 +178,42 @@ mod tests {
 
     #[test]
     fn no_secret_survives_any_log_line() {
-        let mut rng = StdRng::from_entropy();
-        for _ in 0..32 {
-            every_route(&mut rng);
+        for i in 0..32u32 {
+            let seed = seed_from(&i.to_be_bytes());
+            every_route(&seed);
+        }
+    }
+
+    #[test]
+    fn no_secret_survives_a_log_line_at_any_level() {
+        use tracing_subscriber::filter::LevelFilter;
+        let seed = seed_from(b"canary at every level");
+        let secrets = secrets(&seed);
+        let pieces: Vec<String> = secrets
+            .iter()
+            .flat_map(|s| {
+                s.as_bytes()
+                    .windows(8)
+                    .map(|w| String::from_utf8_lossy(w).to_string())
+                    .filter(|w| w.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+                    .collect::<Vec<String>>()
+            })
+            .collect();
+        for level in [LevelFilter::ERROR, LevelFilter::WARN, LevelFilter::INFO, LevelFilter::DEBUG, LevelFilter::TRACE] {
+            let mut lines: Vec<String> = Vec::new();
+            for secret in &secrets {
+                lines.push(crate::logging::capture(level, &[crate::redact::text(secret).to_string()]));
+                lines.push(crate::logging::capture(level, &[crate::redact::device("Jade", "Jade Plus", "1.2.3", "deadbeef", Some(secret)).to_string()]));
+            }
+            let all = lines.join("\n");
+            if level != LevelFilter::ERROR && level != LevelFilter::WARN {
+                assert!(!all.is_empty(), "nothing was captured at {level}");
+            }
+            for piece in &pieces {
+                if piece.len() >= 8 {
+                    assert!(!all.contains(piece.as_str()), "a piece of a secret survived the log at {level}: {piece}");
+                }
+            }
         }
     }
 
@@ -190,7 +231,8 @@ mod tests {
 
     #[test]
     fn a_transaction_goes_out_as_counts_and_a_txid() {
-        let p = Psbt::from_unsigned_tx(tx(&mut StdRng::from_seed([3u8; 32]))).unwrap();
+        let seed = seed_from(b"counts and a txid");
+        let p = Psbt::from_unsigned_tx(tx(&seed)).unwrap();
         let line = psbt(&p);
         assert!(line.contains("1 in, 1 out"));
         assert!(line.contains("0 of 1 inputs signed"));

@@ -205,15 +205,21 @@ pub fn write(p: &Path, settings: &Settings) -> Result<(), String> {
 }
 
 #[cfg(test)]
+fn unique() -> u64 {
+    use std::sync::atomic::AtomicU64;
+    static N: AtomicU64 = AtomicU64::new(0);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) * 1_000_003 + std::process::id() as u64
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     fn sandbox(name: &str) -> PathBuf {
-        let p = std::env::temp_dir().join(format!("cb-store-{name}-{}-{}", std::process::id(), rand::random::<u32>()));
+        let p = std::env::temp_dir().join(format!("cb-store-{name}-{}", unique()));
         std::fs::create_dir_all(&p).unwrap();
         p
     }
-
     #[test]
     fn a_change_is_written_and_read_back() {
         let d = sandbox("round");

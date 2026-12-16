@@ -110,7 +110,6 @@ pub fn init(dir: &Path, store_level: Option<LevelFilter>) -> Option<PathBuf> {
         }
     };
     let _ = HANDLE.set(Some(handle));
-    tracing_log::LogTracer::init().ok();
     crash_hook();
     path
 }
@@ -259,11 +258,46 @@ fn revision() -> String {
 }
 
 #[cfg(test)]
+pub fn capture(level: LevelFilter, lines: &[String]) -> String {
+    let out = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let sink = out.clone();
+    struct Guard(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+    impl std::io::Write for Guard {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            let text = String::from_utf8_lossy(buf);
+            self.0.lock().unwrap().extend(text.lines().map(str::to_string));
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let (filter_layer, _handle) = reload::Layer::new(EnvFilter::new(level.to_string()));
+    let console = fmt::layer()
+        .with_ansi(false)
+        .with_writer(move || Guard(std::sync::Arc::clone(&sink)))
+        .compact()
+        .with_filter(filter_layer);
+    let _guard = tracing_subscriber::registry().with(console).set_default();
+    for l in lines {
+        tracing::info!("{l}");
+    }
+    out.lock().unwrap().join("\n")
+}
+
+#[cfg(test)]
+fn unique() -> u64 {
+    use std::sync::atomic::AtomicU64;
+    static N: AtomicU64 = AtomicU64::new(0);
+    N.fetch_add(1, Ordering::Relaxed) * 1_000_003 + std::process::id() as u64
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
     fn sandbox() -> PathBuf {
-        let p = std::env::temp_dir().join(format!("cb-log-{}-{}", std::process::id(), rand::random::<u32>()));
+        let p = std::env::temp_dir().join(format!("cb-log-{}", unique()));
         std::fs::create_dir_all(&p).unwrap();
         p
     }

@@ -42,8 +42,6 @@ zeroize = { version = "1", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "registry"] }
 logroller = "0.1"
-tracing-log = "0.2"
-rand = "0.8"
 
 [dev-dependencies]
 bdk_esplora = { version = "0.22", features = ["blocking-https-rustls"] }

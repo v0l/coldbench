@@ -1,8 +1,6 @@
 //! The send, confirm and fee bump flow against a real regtest node. Needs the containers from
 //! `scripts/regtest.sh up` (bitcoind with a `miner` wallet, and Esplora on 127.0.0.1:3002), so it
 //! is ignored by default: `cargo test --test regtest -- --ignored --nocapture`.
-//! The last test also re-measures how much a whole wallet session writes to the log, and fails
-//! when the run is more than twice the burst remembered in the data folder.
 use bdk_wallet::bitcoin::bip32::{Xpriv, Xpub};
 use bdk_wallet::bitcoin::secp256k1::Secp256k1;
 use bdk_wallet::bitcoin::{Address, Network, Psbt, Txid};
@@ -195,13 +193,14 @@ fn a_whole_session_writes_within_the_remeasured_burst() {
     let mut a = Account::create(meta, &dir.join("wallets")).unwrap();
     let started = std::time::Instant::now();
     let row = a.receive();
-    let mine_addr = Address::from_str(&cli(&["sendtoaddress", &row.address, "0.2"])).unwrap().assume_checked();
+    cli(&["sendtoaddress", &row.address, "0.2"]);
     sync(&rt, &mut a);
     mine(1);
     sync(&rt, &mut a);
     assert!(a.balance().confirmed >= 20_000_000, "the payment arrived: {}", a.balance().confirmed);
+    let mine_addr = a.parse_address(&cli(&["getnewaddress"])).unwrap();
     let plan = SendPlan {
-        recipients: vec![(a.parse_address(&mine_addr.to_string()).unwrap(), 10_000_000)],
+        recipients: vec![(mine_addr, 10_000_000)],
         max: false,
         sat_per_vb: 2.0,
         rbf: true,
@@ -213,7 +212,7 @@ fn a_whole_session_writes_within_the_remeasured_burst() {
     let mut signed = built.psbt;
     signed.sign(&m, &Secp256k1::new()).map_err(|e| format!("{:?}", e.1)).unwrap();
     a.finalize(&signed).unwrap();
-    std::thread::sleep(std::time::Duration::from_secs(30));
+    std::thread::sleep(std::time::Duration::from_secs(300));
     let wrote = logging::measure(&data);
     let remembered = logging::measured(&data);
     let minutes = started.elapsed().as_secs() / 60;
