@@ -34,6 +34,9 @@ commands, each taking --dir DIR and --json
   log export [FILE]             every log line there is, on a line or to a file
   log level [LEVEL]             what the log runs at, and set it with a level
 
+  burst [BYTES]                 the biggest a log file gets, measured or measured again
+  keep [FILES]                  how many log files stay, and set it with a number
+
 Levels are error, warn, info, debug, trace. A wallet file that is encrypted is skipped, since
 there is no window to type its password into.
 ";
@@ -79,7 +82,7 @@ pub fn run(argv: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let settings = store::Store::open(&dir).settings().clone();
-    let log = logging::init(&dir, settings.log_level.as_deref().and_then(parse_level));
+    let log = logging::init(&dir, settings.log_level.as_deref().and_then(logging::parse_level));
     let (cmd, words) = rest.split_first().map(|(c, t)| (c.as_str(), tail(t))).unwrap_or(("", Vec::new()));
     let r = match cmd {
         "" => {
@@ -95,6 +98,8 @@ pub fn run(argv: &[String]) -> ExitCode {
         "sign" => sign(&dir, &words, json),
         "config" => config(&dir, &words, json),
         "log" => log_cmd(&dir, &words, json),
+        "burst" => burst(&dir, &words, json),
+        "keep" => keep(&dir, &words, json),
         other => {
             eprintln!("coldbench: unknown command {other}");
             return ExitCode::from(2);
@@ -160,10 +165,10 @@ pub fn wants(argv: &[String]) -> Option<i32> {
     Some(code(run(argv)))
 }
 
-const COMMANDS: [&str; 9] = ["status", "check", "devices", "fees", "address", "sync", "sign", "config", "log"];
+const COMMANDS: [&str; 11] = ["status", "check", "devices", "fees", "address", "sync", "sign", "config", "log", "burst", "keep"];
 
 fn parse_level(s: &str) -> Option<tracing_subscriber::filter::LevelFilter> {
-    s.parse().ok()
+    logging::parse_level(s)
 }
 
 fn wallets_dir(dir: &Path) -> PathBuf {
@@ -710,6 +715,67 @@ fn log_cmd(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
             }
         },
         other => Err(format!("unknown log command {other}, one of: path, tail, export, level")),
+    }
+}
+
+fn burst(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
+    let files = logging::log_files(dir);
+    match arg(args, 0) {
+        None => {
+            let measured = logging::measured(dir);
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "roll_at": logging::roll_at_bytes(dir),
+                        "measured": measured,
+                        "files": logging::measure(dir),
+                        "biggest": files.iter().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).max().unwrap_or(0),
+                    }))
+                    .unwrap()
+                );
+            } else {
+                println!("{} rolls at {}", logging::log_file(dir).display(), logging::roll_at_bytes(dir));
+                match measured {
+                    Some(n) => println!("measured burst {n}, biggest file now {}", logging::measure(dir)),
+                    None => println!("nothing measured yet, run `coldbench burst BYTES` with the biggest a burst ever got"),
+                }
+            }
+            Ok(())
+        }
+        Some(n) => {
+            let bytes: u64 = n.parse().map_err(|_| format!("{n} is not a number of bytes"))?;
+            logging::remember(dir, bytes).map_err(|e| e.to_string())?;
+            println!("the burst is remembered as {bytes}, rolls at {}", logging::roll_at_bytes(dir));
+            Ok(())
+        }
+    }
+}
+
+fn keep(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
+    let mut s = store::Store::open(dir);
+    match arg(args, 0) {
+        None => {
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "keep": s.settings().log_keep,
+                        "files": logging::log_files(dir).len(),
+                    }))
+                    .unwrap()
+                );
+            } else {
+                println!("{} file(s) kept, {} now in {}", s.settings().log_keep, logging::log_files(dir).len(), logging::log_dir(dir).display());
+            }
+            Ok(())
+        }
+        Some(n) => {
+            let files: u32 = n.parse().map_err(|_| format!("{n} is not a number of files"))?;
+            s.set("log_keep", &n.to_string())?;
+            println!("{files} file(s) kept from now on");
+            Ok(())
+        }
     }
 }
 

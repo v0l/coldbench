@@ -10,9 +10,7 @@ static LEVEL: AtomicU8 = AtomicU8::new(2);
 
 static HANDLE: OnceLock<Option<reload::Handle<EnvFilter, tracing_subscriber::Registry>>> = OnceLock::new();
 
-const FILE_KEEP: u64 = 10;
 const MEASURED: &str = "burst.bytes";
-const WINDOW: &str = "window.minutes";
 
 fn to_level(n: u8) -> LevelFilter {
     match n {
@@ -36,6 +34,10 @@ fn from_level(l: LevelFilter) -> u8 {
 
 pub fn level() -> LevelFilter {
     to_level(LEVEL.load(Ordering::Relaxed))
+}
+
+pub fn parse_level(s: &str) -> Option<LevelFilter> {
+    s.parse().ok()
 }
 
 pub fn set_level(l: LevelFilter) {
@@ -69,7 +71,10 @@ pub fn log_files(dir: &Path) -> Vec<PathBuf> {
 }
 
 pub fn init(dir: &Path, store_level: Option<LevelFilter>) -> Option<PathBuf> {
-    let mut filter = match (std::env::var("COLD_BENCH_LOG").ok(), store_level) {
+    let store = crate::store::Store::open(dir);
+    let level = store_level.or_else(|| store.settings().log_level.as_deref().and_then(crate::logging::parse_level));
+    let keep = store.settings().log_keep.max(1) as u64;
+    let mut filter = match (std::env::var("COLD_BENCH_LOG").ok(), level) {
         (Some(e), _) => EnvFilter::try_from(e.as_str()).unwrap_or_else(|e| {
             eprintln!("COLD_BENCH_LOG: {e}");
             EnvFilter::new("info")
@@ -93,7 +98,7 @@ pub fn init(dir: &Path, store_level: Option<LevelFilter>) -> Option<PathBuf> {
         .with_timer(fmt::time::SystemTime)
         .compact()
         .with_filter(filter_layer);
-    let path = match rolling(dir) {
+    let path = match rolling(dir, keep) {
         Some((writer, path)) => {
             let file = fmt::layer().with_ansi(false).with_writer(std::sync::Mutex::new(writer)).with_timer(fmt::time::SystemTime).compact();
             tracing_subscriber::registry().with(console).with(file).init();
@@ -110,48 +115,47 @@ pub fn init(dir: &Path, store_level: Option<LevelFilter>) -> Option<PathBuf> {
     path
 }
 
-fn rolling(dir: &Path) -> Option<(logroller::LogRoller, PathBuf)> {
+fn rolling(dir: &Path, keep: u64) -> Option<(logroller::LogRoller, PathBuf)> {
     std::fs::create_dir_all(log_dir(dir)).ok()?;
+    let keep = keep_override().unwrap_or(keep);
     let appender = logroller::LogRollerBuilder::new(log_dir(dir), log_file(dir))
         .rotation(logroller::Rotation::SizeBased(logroller::RotationSize::Bytes(roll_at_bytes(dir))))
-        .max_keep_files(FILE_KEEP)
+        .max_keep_files(keep)
         .build()
         .ok()?;
     Some((appender, log_file(dir)))
 }
 
-/// Where a log file is rolled: the biggest a file ever got in a measured run of this app, rounded
-/// up to the file system's block size, so a burst of one session never splits a file in two and a
-/// quiet run never rolls at all. `scripts/measure_log.sh` writes that number to `log/burst.bytes`,
-/// and `cargo test --lib` fails when a run writes more than it.
-fn roll_at_bytes(dir: &Path) -> u64 {
+pub fn measure(dir: &Path) -> u64 {
+    log_files(dir).iter().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).max().unwrap_or(0)
+}
+
+pub fn roll_at_bytes(dir: &Path) -> u64 {
     let block = block_size(log_dir(dir));
-    measured(dir).unwrap_or(0).next_multiple_of(block).max(block)
+    match measured(dir).or_else(burst_override) {
+        Some(n) => n.next_multiple_of(block).max(block),
+        None => block,
+    }
 }
 
 #[cfg(unix)]
 fn block_size(p: PathBuf) -> u64 {
-    std::fs::metadata(p).ok().and_then(|m| unix_blksize(&m)).filter(|b| *b > 0).unwrap_or(4096)
+    std::fs::metadata(p).ok().and_then(|m| stat_blksize(&m)).filter(|b| *b > 0).unwrap_or(4096)
 }
 
 #[cfg(target_os = "linux")]
-fn unix_blksize(m: &std::fs::Metadata) -> Option<u64> {
+fn stat_blksize(m: &std::fs::Metadata) -> Option<u64> {
     Some(std::os::linux::fs::MetadataExt::st_blksize(m))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn unix_blksize(_: &std::fs::Metadata) -> Option<u64> {
+fn stat_blksize(_: &std::fs::Metadata) -> Option<u64> {
     None
 }
 
 #[cfg(not(unix))]
 fn block_size(_: PathBuf) -> u64 {
     4096
-}
-
-/// The biggest a log file has grown, in bytes, which is what a measured run writes at its busiest.
-pub fn measure(dir: &Path) -> u64 {
-    log_files(dir).iter().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).max().unwrap_or(0)
 }
 
 fn read_number(dir: &Path, file: &str) -> Option<u64> {
@@ -167,20 +171,16 @@ pub fn remember(dir: &Path, bytes: u64) -> std::io::Result<()> {
     std::fs::write(log_dir(dir).join(MEASURED), format!("{bytes}\n"))
 }
 
-pub fn session_minutes(dir: &Path) -> u64 {
-    read_number(dir, WINDOW).unwrap_or(0)
+fn read_setting(key: &str) -> Option<u64> {
+    std::env::var(key).ok().and_then(|v| v.trim().parse::<u64>().ok())
 }
 
-pub fn remember_window(dir: &Path, minutes: u64) -> std::io::Result<()> {
-    std::fs::create_dir_all(log_dir(dir))?;
-    std::fs::write(log_dir(dir).join(WINDOW), format!("{minutes}\n"))
+pub fn burst_override() -> Option<u64> {
+    read_setting("COLD_BENCH_BURST")
 }
 
-/// The spread a measured run was taken over, half below and half above, so a run that writes about
-/// what the app writes passes and one that writes many times it fails.
-pub fn spread(dir: &Path) -> (u64, u64) {
-    let at = measured(dir).unwrap_or(0);
-    (at / 2, at.saturating_mul(2))
+pub fn keep_override() -> Option<u64> {
+    read_setting("COLD_BENCH_KEEP")
 }
 
 fn crash_hook() {
@@ -249,6 +249,7 @@ pub fn startup(dir: &Path, log: Option<&Path>, wallets: usize, locked: usize, se
         parallel = settings.parallel,
         worth = settings.worth,
         spread = settings.spread,
+        log_keep = settings.log_keep,
         "started"
     );
 }

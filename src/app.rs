@@ -405,8 +405,9 @@ impl App {
         let parallel = self.settings.parallel;
         let worth = self.settings.worth;
         let spread = self.settings.spread;
+        let log_keep = self.settings.log_keep;
         std::thread::spawn(move || {
-            let settings = crate::store::Settings { unit, fiat, last, log_level, parallel, worth, spread };
+            let settings = crate::store::Settings { unit, fiat, last, log_level, parallel, worth, spread, log_keep };
             if let Err(e) = crate::store::write(&path, &settings) {
                 tracing::warn!(why = %crate::redact::text(&e), "the settings could not be written");
             }

@@ -1,10 +1,13 @@
 //! The send, confirm and fee bump flow against a real regtest node. Needs the containers from
 //! `scripts/regtest.sh up` (bitcoind with a `miner` wallet, and Esplora on 127.0.0.1:3002), so it
 //! is ignored by default: `cargo test --test regtest -- --ignored --nocapture`.
+//! The last test also re-measures how much a whole wallet session writes to the log, and fails
+//! when the run is more than twice the burst remembered in the data folder.
 use bdk_wallet::bitcoin::bip32::{Xpriv, Xpub};
 use bdk_wallet::bitcoin::secp256k1::Secp256k1;
 use bdk_wallet::bitcoin::{Address, Network, Psbt, Txid};
 use coldbench::engine::{Account, GAP, Meta, SendPlan};
+use coldbench::logging;
 use coldbench::net::{Pins, Pool};
 use hww::{Kind, Script};
 use std::process::Command;
@@ -159,5 +162,67 @@ fn a_payment_confirms_and_a_fee_bump_replaces_it() {
     assert_eq!(row.confirmations, 1);
     assert!(!Account::can_bump(&row), "a confirmed payment cannot be bumped");
     assert_eq!(a.balance().pending, 0);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+#[ignore = "needs the regtest containers"]
+fn a_whole_session_writes_within_the_remeasured_burst() {
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let secp = Secp256k1::new();
+    let m = seed();
+    let account = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() % 1_000_000) as u32;
+    let path = hww::account_path(Script::Native, Network::Regtest, account);
+    let dir = std::env::temp_dir().join(format!("coldbench-burst-{}", std::process::id()));
+    let meta = Meta {
+        name: "burst".into(),
+        network: Network::Regtest,
+        script: Script::Native,
+        kind: Kind::Jade,
+        fingerprint: m.fingerprint(&secp).to_string(),
+        account,
+        xpub: Xpub::from_priv(&secp, &m.derive_priv(&secp, &path).unwrap()).to_string(),
+        server: String::new(),
+        salt: "00".into(),
+        parallel: 4,
+        created: 1,
+        last_sync: None,
+        labels: Default::default(),
+        trace_hops: 0,
+    };
+    let data = dir.join("data");
+    let log = logging::init(&data, None).expect("the log opens in a temp folder");
+    let mut a = Account::create(meta, &dir.join("wallets")).unwrap();
+    let started = std::time::Instant::now();
+    let row = a.receive();
+    let mine_addr = Address::from_str(&cli(&["sendtoaddress", &row.address, "0.2"])).unwrap().assume_checked();
+    sync(&rt, &mut a);
+    mine(1);
+    sync(&rt, &mut a);
+    assert!(a.balance().confirmed >= 20_000_000, "the payment arrived: {}", a.balance().confirmed);
+    let plan = SendPlan {
+        recipients: vec![(a.parse_address(&mine_addr.to_string()).unwrap(), 10_000_000)],
+        max: false,
+        sat_per_vb: 2.0,
+        rbf: true,
+        only: None,
+        label: "burst measurement".into(),
+        stonewall: false,
+    };
+    let built = a.build(&plan).unwrap();
+    let mut signed = built.psbt;
+    signed.sign(&m, &Secp256k1::new()).map_err(|e| format!("{:?}", e.1)).unwrap();
+    a.finalize(&signed).unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(30));
+    let wrote = logging::measure(&data);
+    let remembered = logging::measured(&data);
+    let minutes = started.elapsed().as_secs() / 60;
+    println!("a session wrote {wrote} bytes in {minutes} min, the remembered burst is {remembered:?}");
+    logging::remember(&data, wrote).unwrap();
+    match remembered {
+        Some(at) => assert!(wrote <= at.saturating_mul(2), "this run wrote {wrote}, more than twice the remembered burst {at}"),
+        None => assert!(wrote > 0, "nothing was written at all, the session did not log"),
+    }
+    drop(log);
     std::fs::remove_dir_all(&dir).ok();
 }

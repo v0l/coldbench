@@ -31,6 +31,8 @@ pub struct Settings {
     pub worth: bool,
     #[serde(default = "default_spread")]
     pub spread: bool,
+    #[serde(default = "default_log_keep")]
+    pub log_keep: u32,
 }
 
 impl Default for Settings {
@@ -43,6 +45,7 @@ impl Default for Settings {
             parallel: default_parallel(),
             worth: default_worth(),
             spread: default_spread(),
+            log_keep: default_log_keep(),
         }
     }
 }
@@ -59,7 +62,7 @@ where
 impl serde::Serialize for Settings {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         use serde::ser::SerializeStruct;
-        let mut out = s.serialize_struct("Settings", 7)?;
+        let mut out = s.serialize_struct("Settings", 8)?;
         out.serialize_field("unit", self.unit.word())?;
         out.serialize_field("fiat", &self.fiat)?;
         out.serialize_field("last", &self.last)?;
@@ -67,6 +70,7 @@ impl serde::Serialize for Settings {
         out.serialize_field("parallel", &self.parallel)?;
         out.serialize_field("worth", &self.worth)?;
         out.serialize_field("spread", &self.spread)?;
+        out.serialize_field("log_keep", &self.log_keep)?;
         out.end()
     }
 }
@@ -81,6 +85,10 @@ fn default_worth() -> bool {
 
 fn default_spread() -> bool {
     true
+}
+
+fn default_log_keep() -> u32 {
+    5
 }
 
 pub fn keys() -> Vec<String> {
@@ -299,7 +307,7 @@ mod tests {
         let d = sandbox("keys");
         let s = Store::open(&d);
         let all = keys();
-        assert_eq!(all.len(), 7, "{all:?}");
+        assert_eq!(all.len(), 8, "{all:?}");
         for k in &all {
             assert!(s.get(k).is_ok(), "{k}");
             assert!(s.export().get(k).is_some(), "{k}");
