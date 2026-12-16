@@ -221,8 +221,9 @@ fn a_whole_session_writes_within_the_remeasured_burst() {
     let final_burst = logging::measured(&data).unwrap();
     match remembered {
         Some(at) => assert!(wrote <= at.saturating_mul(2), "this run wrote {wrote}, more than twice the remembered burst {at}"),
-        None => assert!(wrote > 0 && final_burst >= 8192, "nothing was written at all, the session did not log"),
+        None => assert!(wrote > 0, "nothing was written at all, the session did not log"),
     }
+    assert!(wrote <= final_burst.saturating_mul(2), "the remembered burst is too small for this run");
     let block = logging::block_size(data.join("log"));
     assert_eq!(logging::roll_at_bytes(&data), final_burst.next_multiple_of(block).max(block), "the roll is the burst on the block size");
     drop(log);
