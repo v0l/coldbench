@@ -1,16 +1,3 @@
-//! Settings, behind one small interface.
-//!
-//! The window changes a setting at run time and the change lands in the store: a JSON file in the
-//! wallet folder, written on every change, read on every start. The store is the source of truth
-//! while the app runs, and a `config.json` beside it is the seed: when there is no store yet and
-//! that file exists, it is read once and left where it is, so a fresh install of an older build
-//! keeps its settings. The app never writes settings back into the seed file.
-//!
-//! Everything the store can do is here (get, set, list, export, import) so the CLI, the window and
-//! a test all go through the same code, and the engine can change without touching them. Tests take
-//! a sandbox folder, never the real one. The store holds no key and no password: the wallet file is
-//! encrypted with its own password and the key is never written down.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use crate::units::Unit;
@@ -18,8 +5,6 @@ use crate::units::Unit;
 pub const FILE: &str = "config.json";
 pub const SEED: &str = "config.seed.json";
 
-/// The data folder, `~/.local/share/coldbench`, moving the folder over from when the app was
-/// called wallet. It lives here so the library and the binary agree on where the store is.
 pub fn data_dir() -> Option<PathBuf> {
     let base = dirs::data_dir()?;
     let new = base.join("coldbench");
@@ -30,31 +15,20 @@ pub fn data_dir() -> Option<PathBuf> {
     Some(new)
 }
 
-/// What a person can change in the window, and what `config get|set` reads and writes.
-///
-/// Adding a field: give it a `#[serde(default)]` or a default function, so a store written by an
-/// older build still reads.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct Settings {
-    /// What amounts are shown in, `btc` or `sats`.
     #[serde(default, deserialize_with = "unit")]
     pub unit: Unit,
-    /// The currency to show values in; none asks no one for a price.
     #[serde(default)]
     pub fiat: Option<String>,
-    /// The wallet that was open last, by file name.
     #[serde(default)]
     pub last: Option<String>,
-    /// What the log writes. Nothing here is `COLD_BENCH_LOG` or `RUST_LOG`, then `info`.
     #[serde(default)]
     pub log_level: Option<String>,
-    /// How many requests a sync runs at once across all servers.
     #[serde(default)]
     pub parallel: u32,
-    /// Show the price of a bitcoin beside amounts, when a currency is chosen.
     #[serde(default = "default_worth")]
     pub worth: bool,
-    /// Spread a sync over the public servers, one address to one operator.
     #[serde(default = "default_spread")]
     pub spread: bool,
 }
@@ -73,7 +47,6 @@ impl Default for Settings {
     }
 }
 
-/// The unit as a person writes it, `btc` or `sats`, or the older build's `Btc` and `Sats`.
 fn unit<'de, D>(d: D) -> Result<Unit, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -110,7 +83,6 @@ fn default_spread() -> bool {
     true
 }
 
-/// Every setting there is, in the order they are listed.
 pub fn keys() -> Vec<String> {
     serde_json::to_value(Settings::default())
         .ok()
@@ -129,19 +101,15 @@ pub struct Store {
 }
 
 impl Store {
-    /// The store in `dir`, seeded from the seed file beside it when there is no store yet.
     pub fn open(dir: &Path) -> Store {
         let path = dir.join(FILE);
         let s = Self::at(&path);
-        if s.seeded {
-            if let Err(e) = write(&path, &s.settings) {
-                tracing::warn!(why = %crate::redact::text(&e), "the settings seed could not be written into the store");
-            }
+        if s.seeded && let Err(e) = write(&path, &s.settings) {
+            tracing::warn!(why = %crate::redact::text(&e), "the settings seed could not be written into the store");
         }
         s
     }
 
-    /// The store at `path`, seeded from the seed file beside it when there is no store yet.
     pub fn at(path: impl AsRef<Path>) -> Store {
         let path = path.as_ref().to_path_buf();
         match read(&path) {
@@ -159,7 +127,6 @@ impl Store {
         }
     }
 
-    /// Whether the settings came from the seed file rather than from a store.
     pub fn seeded(&self) -> bool {
         self.seeded
     }
@@ -172,19 +139,16 @@ impl Store {
         &self.settings
     }
 
-    /// Change settings and write them.
     pub fn update(&mut self, f: impl FnOnce(&mut Settings)) -> Result<(), String> {
         f(&mut self.settings);
         write(&self.path, &self.settings)
     }
 
-    /// One setting as JSON, for `config get`.
     pub fn get(&self, key: &str) -> Result<serde_json::Value, String> {
         let value = serde_json::to_value(&self.settings).map_err(|e| e.to_string())?;
         value.get(key).cloned().ok_or_else(|| format!("no setting called {key}, one of: {}", keys().join(", ")))
     }
 
-    /// Change one setting from its text, as `config set` takes it.
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| "that is not JSON, write true, false, a number or \"text\"".to_string())?;
         if !known(key) {
@@ -196,13 +160,10 @@ impl Store {
         write(&self.path, &self.settings)
     }
 
-    /// Every setting and its value, for `config export`.
     pub fn export(&self) -> serde_json::Value {
         serde_json::to_value(&self.settings).unwrap_or(serde_json::Value::Null)
     }
 
-    /// Take settings from a string, keep the ones it does not mention, and write. The settings it
-    /// does not know are named and refused, and nothing changes.
     pub fn import(&mut self, text: &str) -> Result<usize, String> {
         let came: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
         let unknown: Vec<String> = came.keys().filter(|k| !known(k)).cloned().collect();
@@ -224,7 +185,6 @@ fn read(p: &Path) -> Result<Settings, String> {
     serde_json::from_str(&text).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// Write settings to a file, beside it and renamed over, so a crash leaves the old copy.
 pub fn write(p: &Path, settings: &Settings) -> Result<(), String> {
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -334,7 +294,6 @@ mod tests {
         std::fs::remove_dir_all(&other_dir).ok();
     }
 
-    /// Every setting the store has must be one the CLI can name, and one a `--json` export carries.
     #[test]
     fn every_setting_is_named_and_exported() {
         let d = sandbox("keys");
@@ -348,7 +307,6 @@ mod tests {
         std::fs::remove_dir_all(&d).ok();
     }
 
-    /// A store written by an older build holds `Btc` and `Sats`, and a person writes `btc`.
     #[test]
     fn the_unit_is_read_either_way_and_written_as_a_word() {
         let d = sandbox("unit");

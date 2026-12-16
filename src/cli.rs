@@ -1,13 +1,3 @@
-//! The command line, without the window.
-//!
-//! Everything an agent has to check is here: what the wallets hold, what devices are plugged in,
-//! what the log says, what the settings are. Each command prints text by default and JSON with
-//! `--json`, and its exit code says what happened: 0 yes, 1 no or wrong, 2 the arguments were not
-//! understood. An argument that is not understood never opens the window.
-//!
-//! The commands never touch a real key: they read watch-only wallet files, they ask a device only
-//! what `hww` can ask without a seed, and every line they print goes through `crate::redact`.
-
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use bdk_wallet::bitcoin::Network;
@@ -29,6 +19,7 @@ coldbench, a Bitcoin wallet for hardware signers
 
 commands, each taking --dir DIR and --json
   status [NAME]                 what the wallets hold, and the last sync
+  check                         the log, the settings, the wallets and the devices, in one go
   devices                       plugged in devices, kind, name and port
   fees [NAME]                   what the network asks for a transaction
   address NAME [--new]          the address to be paid at, and its path
@@ -46,6 +37,21 @@ commands, each taking --dir DIR and --json
 Levels are error, warn, info, debug, trace. A wallet file that is encrypted is skipped, since
 there is no window to type its password into.
 ";
+
+fn tail(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--dir" => {
+                it.next();
+            }
+            "--json" => {}
+            other => out.push(other.to_string()),
+        }
+    }
+    out
+}
 
 pub fn run(argv: &[String]) -> ExitCode {
     let mut args = argv.iter().skip(1);
@@ -68,26 +74,27 @@ pub fn run(argv: &[String]) -> ExitCode {
             _ => rest.push(a.clone()),
         }
     }
-    let Some(dir) = dir.or_else(crate::store::data_dir) else {
+    let Some(dir) = dir.or_else(store::data_dir) else {
         eprintln!("coldbench: no data folder found, give --dir DIR");
         return ExitCode::from(2);
     };
     let settings = store::Store::open(&dir).settings().clone();
     let log = logging::init(&dir, settings.log_level.as_deref().and_then(parse_level));
-    let (cmd, tail) = rest.split_first().map(|(c, t)| (c.as_str(), t.to_vec())).unwrap_or(("", Vec::new()));
+    let (cmd, words) = rest.split_first().map(|(c, t)| (c.as_str(), tail(t))).unwrap_or(("", Vec::new()));
     let r = match cmd {
         "" => {
             eprintln!("coldbench: say what to do, `coldbench help` lists the commands");
             return ExitCode::from(2);
         }
-        "status" => status(&dir, &tail, json),
+        "status" => status(&dir, &words, json),
+        "check" => check(&dir, &words, json, log.as_deref()),
         "devices" => devices(json),
-        "fees" => fees(&dir, &tail, json),
-        "address" => address(&dir, &tail, json),
-        "sync" => sync(&dir, &tail, json),
-        "sign" => sign(&dir, &tail, json),
-        "config" => config(&dir, &tail, json),
-        "log" => log_cmd(&dir, &tail, json),
+        "fees" => fees(&dir, &words, json),
+        "address" => address(&dir, &words, json),
+        "sync" => sync(&dir, &words, json),
+        "sign" => sign(&dir, &words, json),
+        "config" => config(&dir, &words, json),
+        "log" => log_cmd(&dir, &words, json),
         other => {
             eprintln!("coldbench: unknown command {other}");
             return ExitCode::from(2);
@@ -111,7 +118,6 @@ pub fn run(argv: &[String]) -> ExitCode {
     }
 }
 
-/// The number an exit code carries, so `main` can hand it to the process.
 fn code(c: ExitCode) -> i32 {
     match c {
         ExitCode::SUCCESS => 0,
@@ -119,24 +125,21 @@ fn code(c: ExitCode) -> i32 {
     }
 }
 
-/// Whether these arguments are a command rather than the window, and the exit code to use.
-/// `--version`, `--devices`, `help`, a known command and any argument that is not understood are
-/// all answered here, so the window is only opened for the flags the window knows.
 pub fn wants(argv: &[String]) -> Option<i32> {
     let mut args = argv.iter().skip(1);
-    let mut dir: Vec<String> = Vec::new();
-    let mut json = false;
     let mut first: Option<String> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--dir" => dir = args.next().into_iter().cloned().collect(),
-            "--json" => json = true,
             "--version" | "-V" => {
                 println!("coldbench {}", env!("CARGO_PKG_VERSION"));
                 return Some(0);
             }
             "--devices" => first = Some("devices".to_string()),
             "-h" | "--help" | "help" => first = Some("help".to_string()),
+            "--json" => {}
+            "--dir" => {
+                args.next();
+            }
             other if other.starts_with('-') => {
                 eprintln!("coldbench: unknown argument {other}");
                 eprintln!("run `coldbench help` for what there is");
@@ -154,15 +157,10 @@ pub fn wants(argv: &[String]) -> Option<i32> {
         eprintln!("run `coldbench help` for what there is");
         return Some(2);
     }
-    let mut whole = vec![argv[0].clone(), cmd];
-    whole.extend(dir);
-    if json {
-        whole.push("--json".to_string());
-    }
-    Some(code(run(&whole)))
+    Some(code(run(argv)))
 }
 
-const COMMANDS: [&str; 8] = ["status", "devices", "fees", "address", "sync", "sign", "config", "log"];
+const COMMANDS: [&str; 9] = ["status", "check", "devices", "fees", "address", "sync", "sign", "config", "log"];
 
 fn parse_level(s: &str) -> Option<tracing_subscriber::filter::LevelFilter> {
     s.parse().ok()
@@ -281,6 +279,85 @@ fn status(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
             Some(t) => println!("  last synced {}", crate::units::ago(t, crate::units::now())),
             None => println!("  never synced"),
         }
+    }
+    Ok(())
+}
+
+fn check(dir: &Path, args: &[String], json: bool, log: Option<&Path>) -> Result<(), String> {
+    let deep = flag(args, "--devices");
+    let store = store::Store::open(dir);
+    let files = logging::log_files(dir);
+    let tail: Vec<String> = match files.last() {
+        Some(f) => std::fs::read_to_string(f)
+            .map(|t| t.lines().rev().take(10).collect::<Vec<_>>().into_iter().rev().map(String::from).collect())
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let accounts = load(dir)?;
+    let locked: Vec<String> = std::fs::read_dir(wallets_dir(dir))
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|x| x == "json") && Account::is_locked(p))
+                .map(|p| p.display().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let devices = if deep {
+        let t = std::time::Instant::now();
+        let found = hww::enumerate();
+        Some((found, t.elapsed().as_millis()))
+    } else {
+        None
+    };
+    let out = serde_json::json!({
+        "dir": dir.display().to_string(),
+        "log": {
+            "file": log.map(|p| p.display().to_string()),
+            "files": files.iter().map(|f| f.display().to_string()).collect::<Vec<_>>(),
+            "level": logging::level().to_string(),
+            "store_level": store.settings().log_level,
+            "env": std::env::var("COLD_BENCH_LOG").ok(),
+            "last": tail,
+        },
+        "settings": store.export(),
+        "store": store.path().display().to_string(),
+        "seeded_from": store.seeded().then(|| store.path().with_file_name(store::SEED).display().to_string()),
+        "wallets": accounts.len(),
+        "locked": locked,
+        "balances": accounts.iter().map(|a| serde_json::json!({
+            "name": a.meta.name,
+            "confirmed": a.balance().confirmed,
+            "pending": a.balance().pending,
+            "transactions": a.txs().len(),
+            "last_sync": a.meta.last_sync,
+        })).collect::<Vec<_>>(),
+        "devices": devices.as_ref().map(|(f, ms)| serde_json::json!({ "found": f.len(), "took_ms": ms })),
+    });
+    if json {
+        println!("{}", serde_json::to_string_pretty(&out).unwrap());
+    } else {
+        println!("folder {}", out["dir"]);
+        println!("log {} at {}", out["log"]["file"].as_str().unwrap_or("nowhere yet"), out["log"]["level"]);
+        for l in tail {
+            println!("  {l}");
+        }
+        println!("settings in {}", out["store"]);
+        for k in store::keys() {
+            println!("  {k} = {}", out["settings"][&k]);
+        }
+        println!("{} wallet(s), {} of them encrypted", accounts.len(), locked.len());
+        for b in out["balances"].as_array().unwrap() {
+            println!("  {}  {} sats confirmed, {} pending", b["name"], b["confirmed"], b["pending"]);
+        }
+        match &devices {
+            Some((f, ms)) => println!("{} device(s) in {ms} ms", f.len()),
+            None => println!("devices not asked, give --devices to ask"),
+        }
+    }
+    let wrong = locked.len() > 0 || accounts.is_empty();
+    if wrong {
+        return Err("something to look at: an encrypted wallet, or no wallet at all".to_string());
     }
     Ok(())
 }
@@ -515,7 +592,12 @@ fn config(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
         },
         "set" => {
             let (k, v) = (what.get(1).copied().ok_or("which setting?")?, what.get(2).copied().ok_or("a value, as JSON")?);
-            s.set(k, v)?;
+            let value = if v.starts_with('"') || v.parse::<serde_json::Value>().is_ok() {
+                v.to_string()
+            } else {
+                format!("\"{v}\"")
+            };
+            s.set(k, &value)?;
             println!("{k} = {}", s.get(k)?);
             Ok(())
         }
@@ -631,7 +713,6 @@ fn log_cmd(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     }
 }
 
-/// What a person must do on the device, said on the terminal, since there is no window.
 struct Say;
 
 impl Prompt for Say {

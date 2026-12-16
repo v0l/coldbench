@@ -5,6 +5,52 @@ look. It keeps only public keys; every payment is checked and signed on the devi
 
 Pages follow Sparrow's: transactions, send, receive, addresses, UTXOs and settings.
 
+## Logging and settings
+
+The app writes through the `tracing` facade with `tracing-subscriber`. The file is written by
+`logroller` through `tracing-appender`, so rotation, the kept count and the non blocking writer are
+the library's, and nothing here formats or writes a line by hand. What this repo writes is the panic
+hook, the redaction, the startup block, the `log` commands and the settings store.
+
+| library | licence | last release | platforms | build cost |
+|---|---|---|---|---|
+| logroller 0.1.12 | MIT | July 2026 | any Rust target, no platform code | one crate, pulls chrono for its age based rotation, cold build a few seconds |
+| tracing-appender 0.2.6 | MIT | December 2026 | any Rust target | one crate, but its rotation is by day only, so a busy day is one file and a quiet month is none |
+| flexi_logger 0.32.1 | MIT or Apache-2.0 | December 2026 | Linux, macOS, Windows | four crates, `log` rather than `tracing`, so a bridge would be needed |
+
+`logroller` is the pick: it rotates by size and keeps a count, which is what a wallet log needs,
+and it takes any `Write`, so `tracing-appender` makes it non blocking. Ten files of two mebibytes
+is the budget, and `coldbench log export` gives one file back.
+
+The log is `DIR/log/coldbench.log`, in the wallet folder (`--dir DIR`, or
+`~/.local/share/coldbench`). The level is `COLD_BENCH_LOG` or `RUST_LOG` at start, then `log_level`
+in the settings, so `coldbench log level debug` changes the next run and a window that is open.
+
+Settings live in `DIR/config.json`, written on every change and read on every start: the store is
+the source of truth while the app runs, and a window never writes settings back anywhere else. A
+`config.seed.json` beside it is read once, for a folder that came from an older build, and left
+there. The store holds no key and no password.
+
+## Command line
+
+Everything an agent has to check is a command, and each takes `--dir DIR` and `--json`. An
+argument that is not understood never opens the window.
+
+```sh
+coldbench help
+coldbench status [NAME]        # what the wallets hold, and the last sync
+coldbench devices              # plugged in devices
+coldbench check                # the log, the settings, the wallets and the devices, in one go
+coldbench fees [NAME]          # what the network asks for a transaction
+coldbench address NAME [--new] # the address to be paid at, and its path
+coldbench sync NAME [--limit N]
+coldbench sign FILE [--wallet NAME]
+coldbench config get|set|export|import
+coldbench log path|tail|export|level
+```
+
+Exit codes: 0 yes, 1 no or wrong, 2 the arguments were not understood.
+
 ## Devices
 
 | device | connection | tested |

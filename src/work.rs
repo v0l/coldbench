@@ -107,12 +107,8 @@ pub fn hub(ctx: &egui::Context, pin_file: Option<PathBuf>) -> (Hub, Inbox) {
     (hub, Inbox { rx })
 }
 
-/// The certificate pins of the Electrum servers, kept between runs so a server is not asked to
-/// prove itself again, and refused if it changes its certificate. One of these is shared by the
-/// running connections and by the file they are read from and written back to.
 pub type Pins = Arc<Mutex<std::collections::HashMap<String, String>>>;
 
-/// Read the pins from `file`, when there are any.
 pub fn load_pins(file: Option<&Path>) -> Pins {
     let map: std::collections::HashMap<String, String> =
         file.and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -122,7 +118,6 @@ pub fn load_pins(file: Option<&Path>) -> Pins {
     Arc::new(Mutex::new(map))
 }
 
-/// Write the pins back to `file`, when there is one to write to.
 pub fn save_pins(pins: &Pins, file: Option<&Path>) {
     let Some(f) = file else { return };
     let guard: MutexGuard<'_, std::collections::HashMap<String, String>> = pins.lock().unwrap_or_else(|e| e.into_inner());

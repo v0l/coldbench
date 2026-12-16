@@ -364,7 +364,6 @@ impl App {
         }
     }
 
-    /// What `sats` are worth now, when a currency is chosen, priced, and the setting is on.
     pub fn worth(&self, sats: i64) -> Option<String> {
         if !self.settings.worth {
             return None;
@@ -397,7 +396,6 @@ impl App {
         self.accounts.sort_by_key(|a| a.meta.created);
     }
 
-    /// Write what the window changed to the settings store, which is the source of truth.
     pub fn save_config(&self) {
         let unit = self.unit;
         let fiat = self.fiat.clone();

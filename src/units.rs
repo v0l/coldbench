@@ -15,7 +15,6 @@ pub enum Unit {
 impl Unit {
     pub const ALL: [Unit; 2] = [Unit::Btc, Unit::Sats];
 
-    /// The word a person types or reads: `btc` or `sats`.
     pub fn word(self) -> &'static str {
         match self {
             Unit::Btc => "btc",
@@ -23,7 +22,6 @@ impl Unit {
         }
     }
 
-    /// Read the word back, for a settings file or `config set`.
     pub fn named(word: &str) -> Option<Unit> {
         match word.to_ascii_lowercase().as_str() {
             "btc" => Some(Unit::Btc),

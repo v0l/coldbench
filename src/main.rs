@@ -5,8 +5,6 @@ use std::path::PathBuf;
 
 fn main() -> eframe::Result<()> {
     let args: Vec<String> = std::env::args().collect();
-    // Anything that is not the window: a command, a flag, or something not understood. The window
-    // is only opened for the flags below.
     if let Some(code) = coldbench::cli::wants(&args) {
         std::process::exit(code);
     }
@@ -60,13 +58,12 @@ fn main() -> eframe::Result<()> {
             if args.iter().any(|a| a == "--add") {
                 app.new_wallet = Some(Default::default());
             }
-            logging::startup(&started_in, log.as_deref(), app.accounts.len(), app.locked.len());
+            logging::startup(&started_in, log.as_deref(), app.accounts.len(), app.locked.len(), &app.settings);
             Ok(Box::new(app))
         }),
     )
 }
 
-/// The value of `--name`, if it is there.
 fn take(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
