@@ -10,6 +10,13 @@ use coldbench::net::{Pins, Pool};
 use hww::{Kind, Script};
 use std::process::Command;
 use std::str::FromStr;
+use std::sync::{Mutex, MutexGuard};
+
+static CHAIN: Mutex<()> = Mutex::new(());
+
+fn exclusive_chain() -> MutexGuard<'static, ()> {
+    CHAIN.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 const SEED: &str = "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4";
 
@@ -86,6 +93,7 @@ fn sign_and_send(rt: &tokio::runtime::Runtime, a: &Account, mut psbt: Psbt) -> T
 #[test]
 #[ignore = "needs the regtest containers"]
 fn a_payment_confirms_and_a_fee_bump_replaces_it() {
+    let _chain = exclusive_chain();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let secp = Secp256k1::new();
     let m = seed();
@@ -166,6 +174,7 @@ fn a_payment_confirms_and_a_fee_bump_replaces_it() {
 #[test]
 #[ignore = "needs the regtest containers"]
 fn a_whole_session_writes_within_the_remeasured_burst() {
+    let _chain = exclusive_chain();
     let rt = tokio::runtime::Runtime::new().unwrap();
     let secp = Secp256k1::new();
     let m = seed();
