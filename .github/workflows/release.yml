@@ -103,6 +103,8 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/')
+    env:
+      AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -137,8 +139,6 @@ jobs:
           password: ${{ secrets.APT_API_PASSWORD }}
       - uses: v0l/aur-publish@v1
         if: ${{ !contains(github.ref_name, '-rc') && env.AUR_SSH_KEY != '' }}
-        env:
-          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         with:
           package: coldbench-bin
           template: packaging/aur/PKGBUILD.in
