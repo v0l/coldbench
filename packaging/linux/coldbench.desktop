@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=coldbench
+GenericName=Bitcoin Wallet
+Comment=Bitcoin wallet for hardware signers
+Exec=coldbench
+Icon=coldbench
+Terminal=false
+Categories=Office;Finance;
+Keywords=bitcoin;wallet;jade;coldcard;trezor;

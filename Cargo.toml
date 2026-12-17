@@ -62,8 +62,20 @@ opt-level = 1
 opt-level = 2
 
 [package.metadata.deb]
+name = "coldbench"
+maintainer = "v0l <kieran@harkin.me>"
+copyright = "v0l"
+license-file = ["LICENSE", "0"]
+section = "utils"
+priority = "optional"
+depends = "$auto"
+extended-description = """\
+Coldbench keeps only public keys and has every payment checked and signed \
+on a Jade, Coldcard or Trezor. Installs the udev rules for the signers."""
 assets = [
     ["target/release/coldbench", "usr/bin/", "755"],
     ["packaging/linux/60-coldbench.rules", "usr/lib/udev/rules.d/", "644"],
+    ["packaging/linux/coldbench.desktop", "usr/share/applications/", "644"],
+    ["packaging/linux/coldbench.png", "usr/share/icons/hicolor/256x256/apps/", "644"],
     ["README.md", "usr/share/doc/coldbench/", "644"],
 ]
