@@ -58,7 +58,7 @@ jobs:
       - name: package
         shell: bash
         run: |
-          name=coldbench-${{ matrix.target }}
+          name=coldbench-${GITHUB_REF_NAME}-${{ matrix.target }}
           mkdir -p "dist/$name"
           cp README.md LICENSE "dist/$name/"
           cd dist
@@ -69,11 +69,26 @@ jobs:
           else
             cp "../target/${{ matrix.target }}/release/coldbench" "$name/"
             if [[ "${{ matrix.target }}" == *linux* ]]; then
-              cp ../packaging/linux/60-coldbench.rules "$name/"
+              cp ../packaging/linux/60-coldbench.rules ../packaging/linux/coldbench.desktop ../packaging/linux/coldbench.png "$name/"
             fi
             tar czf "$name.tar.gz" "$name"
             shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           fi
+      - name: Install cargo-deb
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deb
+      - name: Build .deb
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME}"
+          cargo deb -p coldbench \
+            --target ${{ matrix.target }} \
+            --no-build \
+            --deb-version "${version#v}" \
+            --output "dist/coldbench-${version}-${{ matrix.target }}.deb"
       - uses: actions/upload-artifact@v4
         with:
           name: coldbench-${{ matrix.target }}
@@ -81,6 +96,7 @@ jobs:
           path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.deb
             dist/*.sha256
 
   release:
@@ -112,3 +128,20 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${GITHUB_REF_NAME}" dist/* --repo "${GITHUB_REPOSITORY}" --title "${GITHUB_REF_NAME}" --notes-file notes.md
+      - uses: v0l/apt-publish@v1
+        if: ${{ !contains(github.ref_name, '-rc') }}
+        with:
+          project: coldbench
+          debs: dist/*.deb
+          user: ${{ secrets.APT_API_USER }}
+          password: ${{ secrets.APT_API_PASSWORD }}
+      - uses: v0l/aur-publish@v1
+        if: ${{ !contains(github.ref_name, '-rc') && env.AUR_SSH_KEY != '' }}
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        with:
+          package: coldbench-bin
+          template: packaging/aur/PKGBUILD.in
+          x86_64-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/coldbench-${{ github.ref_name }}-x86_64-unknown-linux-gnu.tar.gz
+          aarch64-url: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/coldbench-${{ github.ref_name }}-aarch64-unknown-linux-gnu.tar.gz
+          ssh-key: ${{ secrets.AUR_SSH_KEY }}
