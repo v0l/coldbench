@@ -159,7 +159,7 @@ fn stat_blksize(m: &std::fs::Metadata) -> Option<u64> {
     Some(std::os::linux::fs::MetadataExt::st_blksize(m))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(unix, not(target_os = "linux")))]
 fn stat_blksize(_: &std::fs::Metadata) -> Option<u64> {
     None
 }
