@@ -318,7 +318,10 @@ fn tracing_from_settings_against_a_fake_server_lands_in_the_transactions_view() 
             app
         });
     h.run_steps(4);
+    h.state_mut().notice = None;
+    h.run_steps(2);
     h.get_by_label("trace now").click();
+    h.run_steps(2);
     for _ in 0..200 {
         h.run_steps(2);
         if h.state().traced.is_some() {
