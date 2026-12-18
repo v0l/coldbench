@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## [0.3.2] - 2026-12-15
 
+- Logging that never holds seed words, keys or passphrases, with a rotating log file in the data folder.
+- Headless `coldbench check` and `coldbench log` commands, and `coldbench config get|set|export|import` for settings without the window.
+- A .deb package with a desktop file and icon, published to apt.v0l.io, and an AUR package.
 - The log file never holds seed words, keys or passphrases. `coldbench log` shows, exports and sets the level of the log, and the level change reaches a window that is open.
 - `coldbench config get|set|export|import` reads and changes settings without the window. Settings are kept in a store in the data folder and an older settings file is read once.
 
