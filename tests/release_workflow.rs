@@ -13,11 +13,20 @@ fn manual_run_takes_the_tag_from_an_input() {
 }
 
 #[test]
-fn every_checkout_uses_the_tag_input() {
+fn no_checkout_uses_the_tag_input() {
     let text = workflow();
     let checkouts = text.matches("actions/checkout@v4").count();
-    let refs = text.matches("ref: ${{ github.event.inputs.tag || github.ref }}").count();
+    let refs = text.matches("ref: ${{ github.ref }}").count();
     assert_eq!(checkouts, refs);
+    assert!(!text.contains("inputs.tag || github.ref }}"));
+}
+
+#[test]
+fn manual_run_without_a_tag_fails_with_a_clear_message() {
+    let text = workflow();
+    assert!(text.contains("TAG: ${{ github.event.inputs.tag || github.ref_name }}"));
+    assert!(text.contains("give -f tag=vX.Y.Z for a manual run"));
+    assert!(text.contains("=~ ^v[0-9]"));
 }
 
 #[test]
