@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: }
+          ref: ${{ github.ref }}
       - name: linux dependencies
         run: |
           sudo apt-get update
@@ -54,7 +54,7 @@ jobs:
           [[ "$TAG" =~ ^v[0-9] ]] || { echo "give -f tag=vX.Y.Z for a manual run (got '$TAG')"; exit 1; }
       - uses: actions/checkout@v4
         with:
-          ref: }
+          ref: ${{ github.ref }}
       - name: linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -124,7 +124,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: }
+          ref: ${{ github.ref }}
           submodules: recursive
       - name: Source archive
         run: |
