@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The log file never holds seed words, keys or passphrases. `coldbench log` shows, exports and sets the level of the log, and the level change reaches a window that is open.
+- `coldbench config get|set|export|import` reads and changes settings without the window. Settings are kept in a store in the data folder and an older settings file is read once.
+
 ## [0.3.1] - 2026-12-08
 
 - Udev rules for Jade, Coldcard and Trezor (`packaging/linux/60-coldbench.rules`) in the deb and the Linux tarball.
