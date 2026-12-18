@@ -305,7 +305,6 @@ fn tracing_from_settings_against_a_fake_server_lands_in_the_transactions_view() 
     let gate: fake_esplora::Gate = Default::default();
     let (url, asked) = fake_esplora::serve(chain, gate.clone());
 
-
     meta.server = url.clone();
     meta.trace_hops = 4;
     let mut account = coldbench::engine::Account::create(meta, &dir.join("wallets")).unwrap();
@@ -332,18 +331,14 @@ fn tracing_from_settings_against_a_fake_server_lands_in_the_transactions_view() 
     h.run_steps(2);
     h.get_by_label("trace now").click();
     h.run_steps(2);
-    while !h.state().pending.values().any(|p| matches!(p, Pending::Trace)) {
-        h.step();
-        std::thread::yield_now();
-    }
+    assert!(
+        h.state().pending.values().any(|p| matches!(p, Pending::Trace)),
+        "clicking trace now did not start a trace"
+    );
     h.run_steps(16);
     assert!(h.state().traced.is_none(), "the trace answered before the server did");
     fake_esplora::open(&gate);
-    while h.state().traced.is_none() {
-        assert!(
-            h.state().pending.values().any(|p| matches!(p, Pending::Trace)),
-            "the trace ended without a result"
-        );
+    while h.state().pending.values().any(|p| matches!(p, Pending::Trace)) {
         h.step();
         std::thread::yield_now();
     }
