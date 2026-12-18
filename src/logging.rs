@@ -8,7 +8,8 @@ use tracing_subscriber::{EnvFilter, Layer, fmt, reload};
 
 static LEVEL: AtomicU8 = AtomicU8::new(2);
 
-static HANDLE: OnceLock<Option<reload::Handle<EnvFilter, tracing_subscriber::Registry>>> = OnceLock::new();
+static HANDLE: OnceLock<Option<reload::Handle<EnvFilter, tracing_subscriber::Registry>>> =
+    OnceLock::new();
 
 const MEASURED: &str = "burst.bytes";
 
@@ -72,7 +73,8 @@ pub fn log_files(dir: &Path) -> Vec<PathBuf> {
 
 pub fn init(dir: &Path, store_level: Option<LevelFilter>) -> Option<PathBuf> {
     let store = crate::store::Store::open(dir);
-    let level = store_level.or_else(|| store.settings().log_level.as_deref().and_then(crate::logging::parse_level));
+    let level = store_level
+        .or_else(|| store.settings().log_level.as_deref().and_then(crate::logging::parse_level));
     let keep = store.settings().log_keep.max(1) as u64;
     let mut filter = match (std::env::var("COLD_BENCH_LOG").ok(), level) {
         (Some(e), _) => EnvFilter::try_from(e.as_str()).unwrap_or_else(|e| {
@@ -100,7 +102,11 @@ pub fn init(dir: &Path, store_level: Option<LevelFilter>) -> Option<PathBuf> {
         .with_filter(filter_layer);
     let path = match rolling(dir, keep) {
         Some((writer, path)) => {
-            let file = fmt::layer().with_ansi(false).with_writer(std::sync::Mutex::new(writer)).with_timer(fmt::time::SystemTime).compact();
+            let file = fmt::layer()
+                .with_ansi(false)
+                .with_writer(std::sync::Mutex::new(writer))
+                .with_timer(fmt::time::SystemTime)
+                .compact();
             tracing_subscriber::registry().with(console).with(file).init();
             Some(path)
         }
@@ -118,7 +124,9 @@ fn rolling(dir: &Path, keep: u64) -> Option<(logroller::LogRoller, PathBuf)> {
     std::fs::create_dir_all(log_dir(dir)).ok()?;
     let keep = keep_override().unwrap_or(keep);
     let appender = logroller::LogRollerBuilder::new(log_dir(dir), log_file(dir))
-        .rotation(logroller::Rotation::SizeBased(logroller::RotationSize::Bytes(roll_at_bytes(dir))))
+        .rotation(logroller::Rotation::SizeBased(logroller::RotationSize::Bytes(roll_at_bytes(
+            dir,
+        ))))
         .max_keep_files(keep)
         .build()
         .ok()?;
@@ -126,7 +134,11 @@ fn rolling(dir: &Path, keep: u64) -> Option<(logroller::LogRoller, PathBuf)> {
 }
 
 pub fn measure(dir: &Path) -> u64 {
-    log_files(dir).iter().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).max().unwrap_or(0)
+    log_files(dir)
+        .iter()
+        .map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0))
+        .max()
+        .unwrap_or(0)
 }
 
 pub fn roll_at_bytes(dir: &Path) -> u64 {
@@ -197,7 +209,9 @@ fn crash_hook() {
 }
 
 fn panic_place(info: &std::panic::PanicHookInfo<'_>) -> String {
-    info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_else(|| "unknown".to_string())
+    info.location()
+        .map(|l| format!("{}:{}", l.file(), l.line()))
+        .unwrap_or_else(|| "unknown".to_string())
 }
 
 fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
@@ -223,7 +237,11 @@ impl Took {
     }
 
     pub fn done(self, detail: impl std::fmt::Display) {
-        tracing::info!(job = self.name, took_ms = self.started.elapsed().as_millis() as u64, "{detail}");
+        tracing::info!(
+            job = self.name,
+            took_ms = self.started.elapsed().as_millis() as u64,
+            "{detail}"
+        );
     }
 
     pub fn failed(self, why: &str) {
@@ -231,7 +249,13 @@ impl Took {
     }
 }
 
-pub fn startup(dir: &Path, log: Option<&Path>, wallets: usize, locked: usize, settings: &crate::Settings) {
+pub fn startup(
+    dir: &Path,
+    log: Option<&Path>,
+    wallets: usize,
+    locked: usize,
+    settings: &crate::Settings,
+) {
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
         revision = revision(),
@@ -310,7 +334,8 @@ mod tests {
             std::fs::write(log_dir(&d).join(n), b"x").unwrap();
         }
         let found = log_files(&d);
-        let names: Vec<String> = found.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
+        let names: Vec<String> =
+            found.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect();
         assert_eq!(names, vec!["coldbench.log.2", "coldbench.log.1", "coldbench.log"], "{names:?}");
         assert_eq!(log_file(&d), log_dir(&d).join("coldbench.log"));
         std::fs::remove_dir_all(&d).ok();
@@ -327,7 +352,13 @@ mod tests {
 
     #[test]
     fn a_level_round_trips() {
-        for l in [LevelFilter::ERROR, LevelFilter::WARN, LevelFilter::INFO, LevelFilter::DEBUG, LevelFilter::TRACE] {
+        for l in [
+            LevelFilter::ERROR,
+            LevelFilter::WARN,
+            LevelFilter::INFO,
+            LevelFilter::DEBUG,
+            LevelFilter::TRACE,
+        ] {
             assert_eq!(to_level(from_level(l)), l);
         }
         assert_eq!(to_level(200), LevelFilter::TRACE);

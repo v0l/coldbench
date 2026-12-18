@@ -9,7 +9,11 @@ pub fn psbt(p: &bdk_wallet::bitcoin::Psbt) -> String {
     let signed = p
         .inputs
         .iter()
-        .filter(|i| !i.partial_sigs.is_empty() || i.final_script_witness.is_some() || i.final_script_sig.is_some())
+        .filter(|i| {
+            !i.partial_sigs.is_empty()
+                || i.final_script_witness.is_some()
+                || i.final_script_sig.is_some()
+        })
         .count();
     format!(
         "psbt {} with {} in, {} out, {} sats to the outputs, {signed} of {} inputs signed",
@@ -21,9 +25,18 @@ pub fn psbt(p: &bdk_wallet::bitcoin::Psbt) -> String {
     )
 }
 
-pub fn device(kind: &str, model: &str, firmware: &str, fingerprint: &str, label: Option<&str>) -> String {
+pub fn device(
+    kind: &str,
+    model: &str,
+    firmware: &str,
+    fingerprint: &str,
+    label: Option<&str>,
+) -> String {
     match label {
-        Some(l) => format!("{kind} {model} firmware {firmware} fingerprint {fingerprint} label {}", text(l)),
+        Some(l) => format!(
+            "{kind} {model} firmware {firmware} fingerprint {fingerprint} label {}",
+            text(l)
+        ),
         None => format!("{kind} {model} firmware {firmware} fingerprint {fingerprint}"),
     }
 }
@@ -78,7 +91,9 @@ mod tests {
             lock_time: bdk_wallet::bitcoin::absolute::LockTime::ZERO,
             input: vec![bdk_wallet::bitcoin::TxIn {
                 previous_output: OutPoint {
-                    txid: bdk_wallet::bitcoin::Txid::from_raw_hash(bdk_wallet::bitcoin::hashes::Hash::hash(seed)),
+                    txid: bdk_wallet::bitcoin::Txid::from_raw_hash(
+                        bdk_wallet::bitcoin::hashes::Hash::hash(seed),
+                    ),
                     vout: (seed[0] % 4) as u32,
                 },
                 script_sig: bdk_wallet::bitcoin::ScriptBuf::new(),
@@ -86,7 +101,9 @@ mod tests {
                 witness: bdk_wallet::bitcoin::Witness::new(),
             }],
             output: vec![TxOut {
-                value: Amount::from_sat(u64::from_be_bytes(seed[..8].try_into().unwrap()) % 1_000_000 + 1000),
+                value: Amount::from_sat(
+                    u64::from_be_bytes(seed[..8].try_into().unwrap()) % 1_000_000 + 1000,
+                ),
                 script_pubkey: bdk_wallet::bitcoin::ScriptBuf::from_bytes(script),
             }],
         }
@@ -100,7 +117,8 @@ mod tests {
         let msg = Message::from_digest(sha256d::Hash::hash(secret).to_byte_array());
         let mut der = secp.sign_ecdsa(&msg, &key).serialize_der().to_vec();
         der.push(1);
-        bdk_wallet::bitcoin::ecdsa::Signature::from_slice(&der).expect("a signature of the right shape")
+        bdk_wallet::bitcoin::ecdsa::Signature::from_slice(&der)
+            .expect("a signature of the right shape")
     }
 
     fn secrets(seed: &[u8; 32]) -> Vec<String> {
@@ -127,7 +145,10 @@ mod tests {
             phrase.push(' ');
         }
         let address = bdk_wallet::bitcoin::Address::p2wpkh(
-            &bdk_wallet::bitcoin::CompressedPublicKey(bdk_wallet::bitcoin::secp256k1::Keypair::from_secret_key(&secp, &secret).public_key()),
+            &bdk_wallet::bitcoin::CompressedPublicKey(
+                bdk_wallet::bitcoin::secp256k1::Keypair::from_secret_key(&secp, &secret)
+                    .public_key(),
+            ),
             Network::Bitcoin,
         )
         .to_string();
@@ -142,7 +163,13 @@ mod tests {
             psbt.serialize().iter().map(|b| format!("{b:02x}")).collect::<String>(),
             format!("{:?}", signed),
             format!("{:?}", signed.inputs[0].bip32_derivation),
-            format!("{:?}", signed.inputs[0].non_witness_utxo.as_ref().map(|o| o.output.last().map(|o| o.script_pubkey.clone()))),
+            format!(
+                "{:?}",
+                signed.inputs[0]
+                    .non_witness_utxo
+                    .as_ref()
+                    .map(|o| o.output.last().map(|o| o.script_pubkey.clone()))
+            ),
             address.clone(),
             format!("{address} with 1250000 sats on it"),
             descriptor,
@@ -163,14 +190,20 @@ mod tests {
             let psbts = Psbt::from_str(&secret).ok();
             let routes: Vec<(&str, String)> = vec![
                 ("text", text(&secret).to_string()),
-                ("text in a sentence", text(&format!("the key was {secret}, and it is long")).to_string()),
+                (
+                    "text in a sentence",
+                    text(&format!("the key was {secret}, and it is long")).to_string(),
+                ),
                 ("xpub", parsed.as_ref().map(xpub).unwrap_or_default()),
                 ("psbt", psbts.as_ref().map(psbt).unwrap_or_default()),
                 ("device", device("Jade", "Jade Plus", "1.2.3", "deadbeef", Some(&secret))),
             ];
             for (where_from, line) in routes {
                 for piece in &pieces {
-                    assert!(!line.contains(piece.as_str()), "a piece of a secret survived {where_from}: {line}");
+                    assert!(
+                        !line.contains(piece.as_str()),
+                        "a piece of a secret survived {where_from}: {line}"
+                    );
                 }
             }
         }
@@ -199,11 +232,30 @@ mod tests {
                     .collect::<Vec<String>>()
             })
             .collect();
-        for level in [LevelFilter::ERROR, LevelFilter::WARN, LevelFilter::INFO, LevelFilter::DEBUG, LevelFilter::TRACE] {
+        for level in [
+            LevelFilter::ERROR,
+            LevelFilter::WARN,
+            LevelFilter::INFO,
+            LevelFilter::DEBUG,
+            LevelFilter::TRACE,
+        ] {
             let mut lines: Vec<String> = Vec::new();
             for secret in &secrets {
-                lines.push(crate::logging::capture(level, &[crate::redact::text(secret).to_string()]));
-                lines.push(crate::logging::capture(level, &[crate::redact::device("Jade", "Jade Plus", "1.2.3", "deadbeef", Some(secret)).to_string()]));
+                lines.push(crate::logging::capture(
+                    level,
+                    &[crate::redact::text(secret).to_string()],
+                ));
+                lines.push(crate::logging::capture(
+                    level,
+                    &[crate::redact::device(
+                        "Jade",
+                        "Jade Plus",
+                        "1.2.3",
+                        "deadbeef",
+                        Some(secret),
+                    )
+                    .to_string()],
+                ));
             }
             let all = lines.join("\n");
             if level != LevelFilter::ERROR && level != LevelFilter::WARN {
@@ -211,7 +263,10 @@ mod tests {
             }
             for piece in &pieces {
                 if piece.len() >= 8 {
-                    assert!(!all.contains(piece.as_str()), "a piece of a secret survived the log at {level}: {piece}");
+                    assert!(
+                        !all.contains(piece.as_str()),
+                        "a piece of a secret survived the log at {level}: {piece}"
+                    );
                 }
             }
         }
@@ -236,7 +291,10 @@ mod tests {
         let line = psbt(&p);
         assert!(line.contains("1 in, 1 out"));
         assert!(line.contains("0 of 1 inputs signed"));
-        assert!(!line.contains(&p.unsigned_tx.compute_txid().to_string()), "the txid is whole in {line}");
+        assert!(
+            !line.contains(&p.unsigned_tx.compute_txid().to_string()),
+            "the txid is whole in {line}"
+        );
     }
 
     #[test]

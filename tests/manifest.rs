@@ -68,7 +68,10 @@ fn check_rule_syntax(rules: &str) -> Vec<(String, String)> {
                 .unwrap_or_else(|| panic!("not an assignment: {part} in {line}"));
             let (key, value) = (key.trim(), value.trim());
             assert!(
-                !key.is_empty() && value.len() >= 2 && value.starts_with('"') && value.ends_with('"'),
+                !key.is_empty()
+                    && value.len() >= 2
+                    && value.starts_with('"')
+                    && value.ends_with('"'),
                 "bad assignment {part} in {line}"
             );
             let value = &value[1..value.len() - 1];
@@ -102,7 +105,11 @@ fn udevadm_verifies(rules: &Path) -> Option<bool> {
     }
     let out = Command::new("udevadm").args(["verify", "--no-style"]).arg(rules).output().ok()?;
     if !out.status.success() {
-        eprintln!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        eprintln!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
     Some(out.status.success())
 }

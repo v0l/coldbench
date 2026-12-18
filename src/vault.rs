@@ -144,9 +144,7 @@ pub fn open(password: &str, file: &[u8]) -> Result<(Vec<u8>, Key), Error> {
     let (nonce, ct) = rest.split_at(NONCE);
     let cipher = ChaCha20Poly1305::new_from_slice(&key.key).expect("a 32 byte key");
     let nonce = Nonce::try_from(nonce).map_err(|_| Error::Damaged)?;
-    let plain = cipher
-        .decrypt(&nonce, Payload { msg: ct, aad: head })
-        .map_err(|_| Error::Wrong)?;
+    let plain = cipher.decrypt(&nonce, Payload { msg: ct, aad: head }).map_err(|_| Error::Wrong)?;
     Ok((plain, key))
 }
 
@@ -211,7 +209,10 @@ mod vector {
 
     #[test]
     fn a_file_sealed_before_still_opens() {
-        let bytes: Vec<u8> = (0..FILE.len()).step_by(2).map(|i| u8::from_str_radix(&FILE[i..i + 2], 16).unwrap()).collect();
+        let bytes: Vec<u8> = (0..FILE.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&FILE[i..i + 2], 16).unwrap())
+            .collect();
         let (plain, _) = open("vector password", &bytes).unwrap();
         assert_eq!(plain, b"known answer");
         assert_eq!(open("another", &bytes).unwrap_err(), Error::Wrong);

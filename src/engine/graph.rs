@@ -37,8 +37,11 @@ impl History {
 impl Account {
     pub fn history_graph(&self) -> History {
         let mut rows: Vec<_> = self.wallet.transactions().collect();
-        rows.sort_by_key(|t| (t.chain_position.confirmation_height_upper_bound().unwrap_or(u32::MAX), t.tx_node.txid));
-        let index: HashMap<Txid, usize> = rows.iter().enumerate().map(|(i, t)| (t.tx_node.txid, i)).collect();
+        rows.sort_by_key(|t| {
+            (t.chain_position.confirmation_height_upper_bound().unwrap_or(u32::MAX), t.tx_node.txid)
+        });
+        let index: HashMap<Txid, usize> =
+            rows.iter().enumerate().map(|(i, t)| (t.tx_node.txid, i)).collect();
         let mut nodes: Vec<Node> = Vec::new();
         let mut edges = Vec::new();
         let mut depth: HashMap<usize, usize> = HashMap::new();
@@ -79,7 +82,10 @@ impl Account {
                 if !placed.contains(&p) {
                     continue;
                 }
-                let Some(out) = rows[p].tx_node.tx.output.get(inp.previous_output.vout as usize) else { continue };
+                let Some(out) = rows[p].tx_node.tx.output.get(inp.previous_output.vout as usize)
+                else {
+                    continue;
+                };
                 if !self.wallet.is_mine(out.script_pubkey.clone()) {
                     continue;
                 }
@@ -95,13 +101,18 @@ impl Account {
                     prevouts.push(o.clone());
                 }
             }
-            let own: Vec<bool> = tx.output.iter().map(|o| self.wallet.is_mine(o.script_pubkey.clone())).collect();
+            let own: Vec<bool> =
+                tx.output.iter().map(|o| self.wallet.is_mine(o.script_pubkey.clone())).collect();
             let risks = if prevouts.len() == tx.input.len() {
                 analysis::review(&analysis::Subject {
                     tx,
                     prevouts: &prevouts,
                     own_outputs: &own,
-                    input_labels: &tx.input.iter().map(|i| self.input_label(i.previous_output)).collect::<Vec<_>>(),
+                    input_labels: &tx
+                        .input
+                        .iter()
+                        .map(|i| self.input_label(i.previous_output))
+                        .collect::<Vec<_>>(),
                     reused_outputs: &[],
                 })
                 .iter()
@@ -116,7 +127,9 @@ impl Account {
                 txid,
                 label: self.label(&txid.to_string()).to_string(),
                 time: match &t.chain_position {
-                    bdk_wallet::chain::ChainPosition::Confirmed { anchor, .. } => Some(anchor.confirmation_time),
+                    bdk_wallet::chain::ChainPosition::Confirmed { anchor, .. } => {
+                        Some(anchor.confirmation_time)
+                    }
                     bdk_wallet::chain::ChainPosition::Unconfirmed { first_seen, .. } => *first_seen,
                 },
                 depth: depth[&i],
@@ -127,9 +140,19 @@ impl Account {
             for inp in &tx.input {
                 let Some(&p) = index.get(&inp.previous_output.txid) else { continue };
                 let Some(&from) = slot.get(&p) else { continue };
-                let Some(out) = rows[p].tx_node.tx.output.get(inp.previous_output.vout as usize) else { continue };
-                let Some((k, _)) = self.wallet.derivation_of_spk(out.script_pubkey.clone()) else { continue };
-                edges.push(Edge { from, to: id, value: out.value.to_sat(), change: k == KeychainKind::Internal });
+                let Some(out) = rows[p].tx_node.tx.output.get(inp.previous_output.vout as usize)
+                else {
+                    continue;
+                };
+                let Some((k, _)) = self.wallet.derivation_of_spk(out.script_pubkey.clone()) else {
+                    continue;
+                };
+                edges.push(Edge {
+                    from,
+                    to: id,
+                    value: out.value.to_sat(),
+                    change: k == KeychainKind::Internal,
+                });
             }
         }
         History { nodes, edges }
@@ -153,10 +176,16 @@ mod tests {
         a.set_label(&t2.to_string(), "salary");
         let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
         let built = a
-            .build(&SendPlan { recipients: vec![(to, 90_123)], sat_per_vb: 3.0, rbf: true, ..Default::default() })
+            .build(&SendPlan {
+                recipients: vec![(to, 90_123)],
+                sat_per_vb: 3.0,
+                rbf: true,
+                ..Default::default()
+            })
             .unwrap();
         let mut psbt = built.psbt.clone();
-        psbt.sign(&master(Network::Bitcoin), &bdk_wallet::bitcoin::secp256k1::Secp256k1::new()).unwrap();
+        psbt.sign(&master(Network::Bitcoin), &bdk_wallet::bitcoin::secp256k1::Secp256k1::new())
+            .unwrap();
         let tx = a.finalize(&psbt).unwrap();
         a.add_sent(&tx, "rent").unwrap();
 

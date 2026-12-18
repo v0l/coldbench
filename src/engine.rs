@@ -4,8 +4,7 @@
 use crate::units;
 use bdk_wallet::bitcoin::bip32::{DerivationPath, Fingerprint, Xpub};
 use bdk_wallet::bitcoin::{
-    self, Address, Amount, FeeRate, Network, OutPoint, Psbt, ScriptBuf, Sequence, Transaction,
-    Txid,
+    self, Address, Amount, FeeRate, Network, OutPoint, Psbt, ScriptBuf, Sequence, Transaction, Txid,
 };
 use bdk_wallet::chain::Merge;
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
@@ -51,7 +50,11 @@ pub struct Meta {
 }
 
 /// Transactions held, those anchored at a height, and the last revealed index per keychain.
-pub type Known = (std::collections::HashSet<Txid>, std::collections::HashSet<(Txid, u32)>, BTreeMap<KeychainKind, u32>);
+pub type Known = (
+    std::collections::HashSet<Txid>,
+    std::collections::HashSet<(Txid, u32)>,
+    BTreeMap<KeychainKind, u32>,
+);
 
 pub fn new_salt() -> String {
     use bdk_wallet::bitcoin::secp256k1::rand::{RngCore, thread_rng};
@@ -67,7 +70,8 @@ pub fn default_parallel() -> usize {
 impl Meta {
     /// The servers to sync from: the wallet's own, or every public one for its network.
     pub fn servers(&self) -> Vec<crate::net::servers::Server> {
-        let own: Vec<_> = self.server.lines().filter_map(crate::net::servers::Server::parse).collect();
+        let own: Vec<_> =
+            self.server.lines().filter_map(crate::net::servers::Server::parse).collect();
         if own.is_empty() { crate::net::servers::public(self.network) } else { own }
     }
 
@@ -232,7 +236,8 @@ impl Account {
     pub fn is_locked(path: &Path) -> bool {
         let mut head = [0u8; 8];
         use std::io::Read;
-        std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && crate::vault::is_encrypted(&head)
+        std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok()
+            && crate::vault::is_encrypted(&head)
     }
 
     pub fn load(path: &Path) -> Result<Account, String> {
@@ -264,7 +269,14 @@ impl Account {
             .map_err(|e| format!("{}: {e}", path.display()))?
             .ok_or_else(|| format!("{}: holds no wallet", path.display()))?;
         let fresh_salt = !text.contains("\"salt\"");
-        let mut a = Account { meta, wallet, saved: file.changeset, path: path.to_path_buf(), key, revision: 1 };
+        let mut a = Account {
+            meta,
+            wallet,
+            saved: file.changeset,
+            path: path.to_path_buf(),
+            key,
+            revision: 1,
+        };
         // A file from before the salt existed gets one now, and keeps it: a salt that changed
         // on every start would deal the addresses to new servers each time.
         if fresh_salt {
@@ -416,7 +428,8 @@ impl Account {
             .wallet
             .list_unspent()
             .map(|u| {
-                let risks = self.coin_risks(&u, receipts.get(&u.txout.script_pubkey).copied().unwrap_or(1));
+                let risks =
+                    self.coin_risks(&u, receipts.get(&u.txout.script_pubkey).copied().unwrap_or(1));
                 let key = u.outpoint.to_string();
                 let height = match &u.chain_position {
                     bdk_wallet::chain::ChainPosition::Confirmed { anchor, .. } => {
@@ -451,7 +464,8 @@ impl Account {
 
     fn coin_risks(&self, u: &bdk_wallet::LocalOutput, receipts: usize) -> Vec<analysis::Finding> {
         let Some(node) = self.wallet.tx_graph().get_tx(u.outpoint.txid) else { return Vec::new() };
-        let parents: Vec<String> = node.input.iter().map(|i| self.input_label(i.previous_output)).collect();
+        let parents: Vec<String> =
+            node.input.iter().map(|i| self.input_label(i.previous_output)).collect();
         analysis::coin_risks(&analysis::CoinFacts {
             value: u.txout.value.to_sat(),
             address_receipts: receipts,
@@ -467,7 +481,8 @@ impl Account {
         for o in self.wallet.list_output() {
             *received.entry(o.txout.script_pubkey.clone()).or_default() += 1;
             if !o.is_spent {
-                *balance.entry(o.txout.script_pubkey.clone()).or_default() += o.txout.value.to_sat();
+                *balance.entry(o.txout.script_pubkey.clone()).or_default() +=
+                    o.txout.value.to_sat();
             }
         }
         self.wallet
@@ -505,7 +520,11 @@ impl Account {
         tx.input
             .iter()
             .map(|i| match self.wallet.tx_graph().get_txout(i.previous_output) {
-                Some(o) => (self.address_of(&o.script_pubkey), Some(o.value.to_sat()), self.wallet.is_mine(o.script_pubkey.clone())),
+                Some(o) => (
+                    self.address_of(&o.script_pubkey),
+                    Some(o.value.to_sat()),
+                    self.wallet.is_mine(o.script_pubkey.clone()),
+                ),
                 None => (units::short(&i.previous_output.to_string(), 10), None, false),
             })
             .collect()
@@ -591,13 +610,17 @@ impl Account {
     pub fn first_input_script(&self, tx: &Transaction) -> ScriptBuf {
         tx.input
             .iter()
-            .find_map(|i| self.wallet.tx_graph().get_txout(i.previous_output).map(|o| o.script_pubkey.clone()))
+            .find_map(|i| {
+                self.wallet.tx_graph().get_txout(i.previous_output).map(|o| o.script_pubkey.clone())
+            })
             .or_else(|| tx.output.first().map(|o| o.script_pubkey.clone()))
             .unwrap_or_default()
     }
 
     pub fn apply_scan(&mut self, update: FullScanResponse<KeychainKind>) -> Result<(), String> {
-        self.wallet.apply_update(update).map_err(|e| format!("the server's answer does not fit the chain we have: {e}"))?;
+        self.wallet
+            .apply_update(update)
+            .map_err(|e| format!("the server's answer does not fit the chain we have: {e}"))?;
         self.meta.last_sync = Some(units::now());
         self.save()
     }
@@ -614,9 +637,13 @@ impl Account {
     // ---- paying ----
 
     pub fn parse_address(&self, text: &str) -> Result<Address, String> {
-        let a = Address::from_str(text.trim()).map_err(|_| "that is not a bitcoin address".to_string())?;
+        let a = Address::from_str(text.trim())
+            .map_err(|_| "that is not a bitcoin address".to_string())?;
         a.require_network(self.meta.network).map_err(|_| {
-            format!("that address is for another network, this wallet is on {}", network_name(self.meta.network))
+            format!(
+                "that address is for another network, this wallet is on {}",
+                network_name(self.meta.network)
+            )
         })
     }
 
@@ -642,7 +669,8 @@ impl Account {
             return Err("the fee rate must be at least 0.1 sat/vB".into());
         }
         let rate = FeeRate::from_sat_per_kwu((plan.sat_per_vb * 250.0).round() as u64);
-        let locktime = bitcoin::absolute::LockTime::from_height(blend_in_locktime(self.tip())).expect("a height");
+        let locktime = bitcoin::absolute::LockTime::from_height(blend_in_locktime(self.tip()))
+            .expect("a height");
         let mut b = self.wallet.build_tx();
         b.fee_rate(rate);
         b.version(2);
@@ -735,24 +763,38 @@ impl Account {
             })
             .collect();
         let out_total: u64 = outputs.iter().map(|o| o.value).sum();
-        let fee = in_total.checked_sub(out_total).ok_or("the outputs add up to more than the inputs")?;
+        let fee =
+            in_total.checked_sub(out_total).ok_or("the outputs add up to more than the inputs")?;
         let findings = self.analyse(&psbt);
-        Ok(Built { psbt, inputs, outputs, fee, sat_per_vb, label, stonewall: false, note: None, findings })
+        Ok(Built {
+            psbt,
+            inputs,
+            outputs,
+            fee,
+            sat_per_vb,
+            label,
+            stonewall: false,
+            note: None,
+            findings,
+        })
     }
 
     fn analyse(&self, psbt: &Psbt) -> Vec<analysis::Finding> {
         let tx = &psbt.unsigned_tx;
-        let prevouts: Vec<bitcoin::TxOut> =
-            (0..tx.input.len()).filter_map(|i| bdk_wallet::PsbtUtils::get_utxo_for(psbt, i)).collect();
+        let prevouts: Vec<bitcoin::TxOut> = (0..tx.input.len())
+            .filter_map(|i| bdk_wallet::PsbtUtils::get_utxo_for(psbt, i))
+            .collect();
         let labels: Vec<String> = tx
             .input
             .iter()
             .map(|i| {
                 let own = self.label(&i.previous_output.to_string());
-                if own.is_empty() { self.label(&i.previous_output.txid.to_string()) } else { own }.to_string()
+                if own.is_empty() { self.label(&i.previous_output.txid.to_string()) } else { own }
+                    .to_string()
             })
             .collect();
-        let own: Vec<bool> = tx.output.iter().map(|o| self.wallet.is_mine(o.script_pubkey.clone())).collect();
+        let own: Vec<bool> =
+            tx.output.iter().map(|o| self.wallet.is_mine(o.script_pubkey.clone())).collect();
         let used: std::collections::HashSet<ScriptBuf> =
             self.wallet.list_output().map(|o| o.txout.script_pubkey).collect();
         let reused: Vec<bool> = tx.output.iter().map(|o| used.contains(&o.script_pubkey)).collect();
@@ -800,7 +842,12 @@ impl Account {
     }
 
     /// Check a message signature, BIP137 style (base64, header byte says the address type).
-    pub fn verify_message(&self, address: &str, message: &str, signature: &str) -> Result<bool, String> {
+    pub fn verify_message(
+        &self,
+        address: &str,
+        message: &str,
+        signature: &str,
+    ) -> Result<bool, String> {
         verify_message(address, message, signature, self.meta.network)
     }
 }
@@ -821,11 +868,13 @@ fn order_parents_first(rows: &mut Vec<TxRow>) {
     let mut rest: Vec<TxRow> = std::mem::take(rows);
     while !rest.is_empty() {
         let height = rest[0].height;
-        let group: Vec<Txid> = rest.iter().take_while(|r| r.height == height).map(|r| r.txid).collect();
+        let group: Vec<Txid> =
+            rest.iter().take_while(|r| r.height == height).map(|r| r.txid).collect();
         let ready = rest.iter().position(|r| {
             r.height == height
                 && r.tx.input.iter().all(|i| {
-                    placed.contains(&i.previous_output.txid) || !group.contains(&i.previous_output.txid)
+                    placed.contains(&i.previous_output.txid)
+                        || !group.contains(&i.previous_output.txid)
                 })
         });
         let row = rest.remove(ready.unwrap_or(0));
@@ -848,24 +897,38 @@ pub fn network_name(n: Network) -> &'static str {
 fn explain_build_error(e: bdk_wallet::error::CreateTxError) -> String {
     use bdk_wallet::error::CreateTxError as E;
     match e {
-        E::CoinSelection(c) => format!("not enough funds: needs {} sats more", c.needed.to_sat().saturating_sub(c.available.to_sat())),
-        E::OutputBelowDustLimit(i) => format!("output {} is below the dust limit, send at least 546 sats", i + 1),
+        E::CoinSelection(c) => format!(
+            "not enough funds: needs {} sats more",
+            c.needed.to_sat().saturating_sub(c.available.to_sat())
+        ),
+        E::OutputBelowDustLimit(i) => {
+            format!("output {} is below the dust limit, send at least 546 sats", i + 1)
+        }
         E::NoRecipients => "add somewhere to send to".into(),
         E::NoUtxosSelected => "no coins are selected".into(),
-        E::FeeRateTooLow { required } => format!("the fee rate is too low, the minimum is {} sat/vB", required.to_sat_per_vb_ceil()),
+        E::FeeRateTooLow { required } => format!(
+            "the fee rate is too low, the minimum is {} sat/vB",
+            required.to_sat_per_vb_ceil()
+        ),
         other => other.to_string(),
     }
 }
 
 fn parse_xpub(text: &str, network: Network) -> Result<Xpub, String> {
-    let mut x = Xpub::from_str(text.trim()).map_err(|e| format!("the device's key is not valid: {e}"))?;
+    let mut x =
+        Xpub::from_str(text.trim()).map_err(|e| format!("the device's key is not valid: {e}"))?;
     // Devices differ on whether a test network key is written xpub or tpub; descriptors need the
     // one that matches the wallet.
     x.network = network.into();
     Ok(x)
 }
 
-fn descriptors(script: Script, fp: Fingerprint, path: &DerivationPath, xpub: &Xpub) -> (String, String) {
+fn descriptors(
+    script: Script,
+    fp: Fingerprint,
+    path: &DerivationPath,
+    xpub: &Xpub,
+) -> (String, String) {
     let origin = format!("[{fp}/{path}]");
     let key = |chain: u32| format!("{origin}{xpub}/{chain}/*");
     (script.descriptor(&key(0)), script.descriptor(&key(1)))
@@ -881,9 +944,17 @@ fn file_name(meta: &Meta) -> String {
 }
 
 /// Does `signature` (base64) sign `message` for `address`?
-pub fn verify_message(address: &str, message: &str, signature: &str, network: Network) -> Result<bool, String> {
+pub fn verify_message(
+    address: &str,
+    message: &str,
+    signature: &str,
+    network: Network,
+) -> Result<bool, String> {
     use bdk_wallet::bitcoin::base64::{Engine, engine::general_purpose::STANDARD};
-    use bdk_wallet::bitcoin::secp256k1::{Message, Secp256k1, ecdsa::{RecoverableSignature, RecoveryId}};
+    use bdk_wallet::bitcoin::secp256k1::{
+        Message, Secp256k1,
+        ecdsa::{RecoverableSignature, RecoveryId},
+    };
     use bdk_wallet::bitcoin::{CompressedPublicKey, sign_message::signed_msg_hash};
 
     let address = Address::from_str(address.trim())

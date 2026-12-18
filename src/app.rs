@@ -5,9 +5,9 @@ use crate::net::{self, Fees, Prices};
 use crate::store::Settings;
 use crate::units::{self, Unit};
 use crate::work::{self, Ask, Cancel, Event, Hub, Inbox, Op, Outcome};
+use bdk_wallet::KeychainKind;
 use bdk_wallet::bitcoin::bip32::Fingerprint;
 use bdk_wallet::bitcoin::{Network, OutPoint, Psbt, Transaction, Txid};
-use bdk_wallet::KeychainKind;
 use egui::{Margin, RichText, Stroke};
 use egui_bench::prelude::*;
 use hww::{Found, Kind, Notice, Script};
@@ -331,7 +331,9 @@ impl App {
             pw: PasswordEdit::default(),
         };
         app.load_all();
-        let last = config.last.as_ref().and_then(|p| app.accounts.iter().position(|a| a.file().file_name().is_some_and(|f| f == p.as_str())));
+        let last = config.last.as_ref().and_then(|p| {
+            app.accounts.iter().position(|a| a.file().file_name().is_some_and(|f| f == p.as_str()))
+        });
         if let Some(i) = last.or(if app.accounts.is_empty() { None } else { Some(0) }) {
             app.select(i);
         }
@@ -340,7 +342,9 @@ impl App {
         let ask = config
             .last
             .as_ref()
-            .and_then(|p| app.locked.iter().find(|f| f.file_name().is_some_and(|n| n == p.as_str())).cloned())
+            .and_then(|p| {
+                app.locked.iter().find(|f| f.file_name().is_some_and(|n| n == p.as_str())).cloned()
+            })
             .or(if app.accounts.is_empty() { app.locked.first().cloned() } else { None });
         app.unlock = ask.map(|file| Unlock { file, password: String::new(), error: None });
         app
@@ -399,7 +403,10 @@ impl App {
     pub fn save_config(&self) {
         let unit = self.unit;
         let fiat = self.fiat.clone();
-        let last = self.current.map(|i| self.accounts[i].file().file_name().map(|f| f.to_string_lossy().to_string())).flatten();
+        let last = self
+            .current
+            .map(|i| self.accounts[i].file().file_name().map(|f| f.to_string_lossy().to_string()))
+            .flatten();
         let path = self.store_path.clone();
         let log_level = self.settings.log_level.clone();
         let parallel = self.settings.parallel;
@@ -407,7 +414,16 @@ impl App {
         let spread = self.settings.spread;
         let log_keep = self.settings.log_keep;
         std::thread::spawn(move || {
-            let settings = crate::store::Settings { unit, fiat, last, log_level, parallel, worth, spread, log_keep };
+            let settings = crate::store::Settings {
+                unit,
+                fiat,
+                last,
+                log_level,
+                parallel,
+                worth,
+                spread,
+                log_keep,
+            };
             if let Err(e) = crate::store::write(&path, &settings) {
                 tracing::warn!(why = %crate::redact::text(&e), "the settings could not be written");
             }
@@ -467,7 +483,11 @@ impl App {
     pub fn trace_own(&mut self, i: usize) {
         let a = &self.accounts[i];
         let servers = a.meta.servers();
-        let Some(server) = crate::net::trace::own_esplora(&servers).filter(|_| !a.meta.spread()).cloned() else { return };
+        let Some(server) =
+            crate::net::trace::own_esplora(&servers).filter(|_| !a.meta.spread()).cloned()
+        else {
+            return;
+        };
         let start = a.recent_spends(10);
         let hops = a.meta.trace_hops;
         if hops == 0 || start.is_empty() {
@@ -662,9 +682,10 @@ impl App {
             (Pending::Sync(file), Outcome::Scanned(_, update, report)) => {
                 self.reports.insert(file.clone(), report);
                 if let Some(a) = self.accounts.iter_mut().find(|a| a.file() == file)
-                    && let Err(e) = a.apply_scan(*update) {
-                        self.say(false, e);
-                    }
+                    && let Err(e) = a.apply_scan(*update)
+                {
+                    self.say(false, e);
+                }
             }
             (Pending::Fees, Outcome::Fees(f)) => self.fees = Some(f),
             (Pending::Trace, Outcome::Traced(f)) => self.traced = Some(f),
@@ -675,9 +696,10 @@ impl App {
             (Pending::Broadcast { file, label }, Outcome::Broadcast(txid)) => {
                 let tx = self.review.as_ref().and_then(|r| r.tx.clone());
                 if let Some(a) = self.accounts.iter_mut().find(|a| a.file() == file)
-                    && let Some(tx) = tx.filter(|t| t.compute_txid() == txid) {
-                        let _ = a.add_sent(&tx, &label);
-                    }
+                    && let Some(tx) = tx.filter(|t| t.compute_txid() == txid)
+                {
+                    let _ = a.add_sent(&tx, &label);
+                }
                 self.review = None;
                 self.preview = None;
                 self.send = SendForm::default();
@@ -731,10 +753,15 @@ impl App {
                     labels: Default::default(),
                     trace_hops: 0,
                 };
-                if let Some(i) = self.accounts.iter().position(|a| {
-                    a.meta.xpub == meta.xpub && a.meta.network == meta.network
-                }) {
-                    self.say(true, format!("this account is already open as {}", self.accounts[i].meta.name));
+                if let Some(i) = self
+                    .accounts
+                    .iter()
+                    .position(|a| a.meta.xpub == meta.xpub && a.meta.network == meta.network)
+                {
+                    self.say(
+                        true,
+                        format!("this account is already open as {}", self.accounts[i].meta.name),
+                    );
                     self.select(i);
                     return;
                 }
@@ -758,7 +785,10 @@ impl App {
                 if shown == address {
                     self.say(true, "the device shows the same address");
                 } else {
-                    self.say(false, format!("the device shows {shown}, which is not {address}. Do not use it."));
+                    self.say(
+                        false,
+                        format!("the device shows {shown}, which is not {address}. Do not use it."),
+                    );
                 }
             }
             (Purpose::Sign, Outcome::Signed(signed)) => self.add_signatures(signed),
@@ -801,7 +831,8 @@ impl App {
             return;
         }
         let a = &self.accounts[i];
-        let (servers, network, salt) = (a.meta.servers(), a.network(), a.meta.salt.as_bytes().to_vec());
+        let (servers, network, salt) =
+            (a.meta.servers(), a.network(), a.meta.salt.as_bytes().to_vec());
         let hint = a.first_input_script(&tx);
         let file = a.file().to_path_buf();
         let label = self.review.as_ref().map(|r| r.built.label.clone()).unwrap_or_default();
@@ -829,16 +860,18 @@ impl App {
         };
         // A signed copy of the transaction already being reviewed adds its signatures.
         if let Some(r) = &self.review
-            && r.psbt.unsigned_tx.compute_txid() == psbt.unsigned_tx.compute_txid() {
-                return self.add_signatures(psbt);
-            }
+            && r.psbt.unsigned_tx.compute_txid() == psbt.unsigned_tx.compute_txid()
+        {
+            return self.add_signatures(psbt);
+        }
         let a = &self.accounts[i];
         let vsize = psbt.unsigned_tx.vsize() as f64 + 27.0 * psbt.inputs.len() as f64;
         let rate = 0.0;
         match a.describe(psbt.clone(), rate, String::new()) {
             Ok(mut built) => {
                 built.sat_per_vb = built.fee as f64 / vsize.max(1.0);
-                let mut r = Review { psbt: psbt.clone(), built, tx: None, error: None, replaces: None };
+                let mut r =
+                    Review { psbt: psbt.clone(), built, tx: None, error: None, replaces: None };
                 if let Ok(tx) = a.finalize(&psbt) {
                     r.tx = Some(tx);
                 }
@@ -872,10 +905,16 @@ impl App {
     pub fn export_labels(&mut self, dir: &Path) {
         let Some(i) = self.current else { return };
         let a = &self.accounts[i];
-        let name: String = a.meta.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+        let name: String = a
+            .meta
+            .name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+            .collect();
         let path = dir.join(format!("{}-labels.jsonl", name.trim_matches('-')));
         match std::fs::write(&path, a.export_labels()) {
-            Ok(()) => self.say(true, format!("saved {} labels to {}", a.meta.labels.len(), path.display())),
+            Ok(()) => self
+                .say(true, format!("saved {} labels to {}", a.meta.labels.len(), path.display())),
             Err(e) => self.say(false, format!("{}: {e}", path.display())),
         }
     }
@@ -884,9 +923,10 @@ impl App {
         let files = ctx.input(|i| i.raw.dropped_files.clone());
         for f in files {
             let bytes = f.bytes().ok();
-            let labels = f.path().extension().is_some_and(|x| {
-                x.eq_ignore_ascii_case("jsonl") || x.eq_ignore_ascii_case("json")
-            });
+            let labels = f
+                .path()
+                .extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("jsonl") || x.eq_ignore_ascii_case("json"));
             match bytes {
                 Some(b) if labels => self.import_labels(&b),
                 Some(b) => self.load_psbt(&b),
@@ -899,23 +939,30 @@ impl App {
 
     fn header(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("COLDBENCH").font(legend_font(16.0)).color(VALUE).extra_letter_spacing(2.5));
+            ui.label(
+                RichText::new("COLDBENCH")
+                    .font(legend_font(16.0))
+                    .color(VALUE)
+                    .extra_letter_spacing(2.5),
+            );
             ui.add_space(18.0);
             if self.current.is_some() {
                 let before = self.tab;
                 let tabs_w = (ui.available_width() - 330.0).clamp(200.0, 480.0);
-                ui.allocate_ui(egui::vec2(tabs_w, 24.0), |ui| tabs(
-                    ui,
-                    &mut self.tab,
-                    &[
-                        (Tab::Transactions, "transactions"),
-                        (Tab::Send, "send"),
-                        (Tab::Receive, "receive"),
-                        (Tab::Addresses, "addresses"),
-                        (Tab::Utxos, "utxos"),
-                        (Tab::Settings, "settings"),
-                    ],
-                ));
+                ui.allocate_ui(egui::vec2(tabs_w, 24.0), |ui| {
+                    tabs(
+                        ui,
+                        &mut self.tab,
+                        &[
+                            (Tab::Transactions, "transactions"),
+                            (Tab::Send, "send"),
+                            (Tab::Receive, "receive"),
+                            (Tab::Addresses, "addresses"),
+                            (Tab::Utxos, "utxos"),
+                            (Tab::Settings, "settings"),
+                        ],
+                    )
+                });
                 if before != self.tab {
                     self.label_edit.clear();
                 }
@@ -924,29 +971,48 @@ impl App {
                 let more = ui.add(Key::more().id_salt("menu")).on_hover_text("more");
                 egui::Popup::menu(&more).width(220.0).show(|ui| {
                     let w = ui.available_width();
-                    if ui.add(Key::new("sign or verify a message").outline(VALUE).min_width(w)).clicked() {
+                    if ui
+                        .add(Key::new("sign or verify a message").outline(VALUE).min_width(w))
+                        .clicked()
+                    {
                         self.message = Some(MessageTool::default());
                     }
                     let open = self.current.is_some();
-                    if ui.add(Key::new("load a psbt file").outline(VALUE).min_width(w).enabled(open)).clicked() {
+                    if ui
+                        .add(Key::new("load a psbt file").outline(VALUE).min_width(w).enabled(open))
+                        .clicked()
+                    {
                         self.browser = Some((
-                            egui_bench::browser::Browser::new("load a transaction", home()).suffixes(&[".psbt", ".txt"]),
+                            egui_bench::browser::Browser::new("load a transaction", home())
+                                .suffixes(&[".psbt", ".txt"]),
                             Browse::LoadPsbt,
                         ));
                     }
-                    if ui.add(Key::new("import labels").outline(VALUE).min_width(w).enabled(open)).on_hover_text("a BIP329 file, as Sparrow exports").clicked() {
+                    if ui
+                        .add(Key::new("import labels").outline(VALUE).min_width(w).enabled(open))
+                        .on_hover_text("a BIP329 file, as Sparrow exports")
+                        .clicked()
+                    {
                         self.browser = Some((
-                            egui_bench::browser::Browser::new("import labels", home()).suffixes(&[".jsonl", ".json"]),
+                            egui_bench::browser::Browser::new("import labels", home())
+                                .suffixes(&[".jsonl", ".json"]),
                             Browse::ImportLabels,
                         ));
                     }
-                    if ui.add(Key::new("export labels").outline(VALUE).min_width(w).enabled(open)).clicked() {
+                    if ui
+                        .add(Key::new("export labels").outline(VALUE).min_width(w).enabled(open))
+                        .clicked()
+                    {
                         self.browser = Some((
-                            egui_bench::browser::Browser::new("save the labels in", home()).folders(true),
+                            egui_bench::browser::Browser::new("save the labels in", home())
+                                .folders(true),
                             Browse::ExportLabels,
                         ));
                     }
-                    if ui.add(Key::new("paste a psbt").outline(VALUE).min_width(w).enabled(open)).clicked() {
+                    if ui
+                        .add(Key::new("paste a psbt").outline(VALUE).min_width(w).enabled(open))
+                        .clicked()
+                    {
                         ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
                         self.say(true, "press ctrl+V to paste the PSBT text");
                     }
@@ -964,7 +1030,11 @@ impl App {
                     let file = self.accounts[i].file().to_path_buf();
                     let busy = self.syncing(&file);
                     if ui
-                        .add(Key::new(if busy { "syncing" } else { "sync" }).outline(TRACE).enabled(!busy))
+                        .add(
+                            Key::new(if busy { "syncing" } else { "sync" })
+                                .outline(TRACE)
+                                .enabled(!busy),
+                        )
                         .on_hover_text("ask the server for new transactions")
                         .clicked()
                     {
@@ -991,7 +1061,10 @@ impl App {
                 Some(rail),
                 |ui| {
                     ui.horizontal(|ui| {
-                        Line::new().legend(&a.meta.name).tint(if on { READOUT } else { VALUE }).elided(ui);
+                        Line::new()
+                            .legend(&a.meta.name)
+                            .tint(if on { READOUT } else { VALUE })
+                            .elided(ui);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             chip(ui, a.meta.kind.label(), LEGEND, false);
                             if a.network() != Network::Bitcoin {
@@ -1008,7 +1081,12 @@ impl App {
                         (false, Some(t)) => format!("synced {}", units::ago(t, units::now())),
                         (false, None) => "never synced".to_string(),
                     };
-                    Line::new().note(format!("{} {}", a.meta.script.short(), a.meta.fingerprint)).gap(8.0).note(when).size(10.5).show(ui);
+                    Line::new()
+                        .note(format!("{} {}", a.meta.script.short(), a.meta.fingerprint))
+                        .gap(8.0)
+                        .note(when)
+                        .size(10.5)
+                        .show(ui);
                 },
             );
             if r.response.interact(egui::Sense::click()).clicked() && !on {
@@ -1052,13 +1130,23 @@ impl App {
         ui.horizontal(|ui| {
             match self.account() {
                 Some(a) => {
-                    let syncing = self.pending.iter().find(|(_, p)| matches!(p, Pending::Sync(f) if f == a.file())).map(|(id, _)| *id);
+                    let syncing = self
+                        .pending
+                        .iter()
+                        .find(|(_, p)| matches!(p, Pending::Sync(f) if f == a.file()))
+                        .map(|(id, _)| *id);
                     let server = match syncing.and_then(|id| self.progress.get(&id)) {
                         Some(n) => format!("{}, {n} addresses checked", self.server(a)),
                         None => self.server(a),
                     };
                     let tip = a.tip();
-                    Line::new().legend("server").value(server).gap(14.0).legend("height").measured(tip.to_string()).show(ui);
+                    Line::new()
+                        .legend("server")
+                        .value(server)
+                        .gap(14.0)
+                        .legend("height")
+                        .measured(tip.to_string())
+                        .show(ui);
                 }
                 None => {
                     Line::new().note("no wallet open").show(ui);
@@ -1066,12 +1154,22 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some((price, code)) = self.price() {
-                    Line::new().legend("price").measured(units::fiat(units::SATS_PER_BTC as i64, price, &code)).gap(14.0).show(ui).on_hover_text("one bitcoin");
+                    Line::new()
+                        .legend("price")
+                        .measured(units::fiat(units::SATS_PER_BTC as i64, price, &code))
+                        .gap(14.0)
+                        .show(ui)
+                        .on_hover_text("one bitcoin");
                 }
                 if let Some(f) = &self.fees {
                     Line::new()
                         .legend("fees")
-                        .measured(format!("{} / {} / {} sat/vB", rate(f.fast), rate(f.medium), rate(f.slow)))
+                        .measured(format!(
+                            "{} / {} / {} sat/vB",
+                            rate(f.fast),
+                            rate(f.medium),
+                            rate(f.slow)
+                        ))
                         .show(ui)
                         .on_hover_text("next block / 3 blocks / 6 blocks");
                 }
@@ -1113,11 +1211,15 @@ impl App {
     }
 
     fn paste(&mut self, ctx: &egui::Context) {
-        if self.current.is_none() || ctx.memory(|m| m.focused().is_some()) || self.device.is_some() {
+        if self.current.is_none() || ctx.memory(|m| m.focused().is_some()) || self.device.is_some()
+        {
             return;
         }
         let pasted: Vec<String> = ctx.input(|i| {
-            i.events.iter().filter_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None }).collect()
+            i.events
+                .iter()
+                .filter_map(|e| if let egui::Event::Paste(t) = e { Some(t.clone()) } else { None })
+                .collect()
         });
         for t in pasted {
             if t.trim().starts_with("cHNidP") {
@@ -1168,7 +1270,12 @@ impl eframe::App for App {
         }
 
         egui::Panel::top("header")
-            .frame(egui::Frame::NONE.fill(CHASSIS).inner_margin(Margin { left: 12, right: 12, top: 8, bottom: 6 }))
+            .frame(egui::Frame::NONE.fill(CHASSIS).inner_margin(Margin {
+                left: 12,
+                right: 12,
+                top: 8,
+                bottom: 6,
+            }))
             .show(root, |ui| self.header(ui));
         if let Some((ok, text, _)) = self.notice.clone() {
             let tone = if ok { Tone::Ok } else { Tone::Fault };
@@ -1177,7 +1284,12 @@ impl eframe::App for App {
             }
         }
         egui::Panel::bottom("footer")
-            .frame(egui::Frame::NONE.fill(CHASSIS).inner_margin(Margin { left: 12, right: 12, top: 5, bottom: 5 }))
+            .frame(egui::Frame::NONE.fill(CHASSIS).inner_margin(Margin {
+                left: 12,
+                right: 12,
+                top: 5,
+                bottom: 5,
+            }))
             .show(root, |ui| self.footer_bar(ui));
         if !self.accounts.is_empty() || !self.locked.is_empty() {
             egui::Panel::left("side")
@@ -1219,7 +1331,13 @@ impl eframe::App for App {
         self.unlock_modal(&ctx);
         self.browser_modal(&ctx);
         if egui_bench::drop::hovering(&ctx).is_some() {
-            egui_bench::drop::overlay(&ctx, None, "drop to open", "a PSBT to review or add signatures", READOUT);
+            egui_bench::drop::overlay(
+                &ctx,
+                None,
+                "drop to open",
+                "a PSBT to review or add signatures",
+                READOUT,
+            );
         }
     }
 }

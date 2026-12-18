@@ -145,7 +145,9 @@ impl Signer for Cc {
         prompt.notify(Notice::Working);
         // Signed (flag 4) leaves finishing to us, so the answer is a PSBT with partial signatures.
         self.dev.sign_psbt(&psbt.serialize(), SignMode::Signed).map_err(map)?;
-        prompt.notify(Notice::Confirm("review the outputs and fee on the Coldcard, then press OK".into()));
+        prompt.notify(Notice::Confirm(
+            "review the outputs and fee on the Coldcard, then press OK".into(),
+        ));
         let bytes = self.wait(prompt, |d| d.get_signed_tx())?;
         prompt.notify(Notice::Working);
         Psbt::deserialize(&bytes).map_err(Error::from)
@@ -159,8 +161,9 @@ impl Signer for Cc {
         prompt: &dyn Prompt,
     ) -> Result<String> {
         prompt.notify(Notice::Working);
-        let raw = Message::new(message.as_bytes())
-            .map_err(|_| Error::Unsupported("the Coldcard signs messages of 1 to 239 characters".into()))?;
+        let raw = Message::new(message.as_bytes()).map_err(|_| {
+            Error::Unsupported("the Coldcard signs messages of 1 to 239 characters".into())
+        })?;
         let fmt = match script {
             Script::Legacy => AddressFormat::P2PKH,
             Script::Nested => AddressFormat::P2WPKH_P2SH,
@@ -183,8 +186,12 @@ fn map(e: coldcard::Error) -> Error {
     use coldcard::Error as E;
     use coldcard::protocol::{DecodeError, Response};
     match e {
-        E::UnexpectedResponse(Response::Refused) => Error::Declined("refused on the Coldcard".into()),
-        E::UnexpectedResponse(Response::Busy) => Error::Busy("the Coldcard is busy, finish what it is showing".into()),
+        E::UnexpectedResponse(Response::Refused) => {
+            Error::Declined("refused on the Coldcard".into())
+        }
+        E::UnexpectedResponse(Response::Busy) => {
+            Error::Busy("the Coldcard is busy, finish what it is showing".into())
+        }
         E::NoSecretOnDevice => Error::Uninitialised,
         E::Decoding(DecodeError::Protocol(m)) => {
             let low = m.to_lowercase();
@@ -200,7 +207,8 @@ fn map(e: coldcard::Error) -> Error {
             let m = h.to_string();
             if m.to_lowercase().contains("denied") || m.to_lowercase().contains("permission") {
                 Error::Busy(format!("{m}; on Linux install 51-coinkite.rules and replug"))
-            } else if m.to_lowercase().contains("not found") || m.to_lowercase().contains("no such") {
+            } else if m.to_lowercase().contains("not found") || m.to_lowercase().contains("no such")
+            {
                 Error::NotFound
             } else {
                 Error::Io(m)

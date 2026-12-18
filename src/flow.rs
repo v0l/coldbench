@@ -52,7 +52,13 @@ const SLOT: f32 = 16.0;
 /// Draw `inputs` flowing to `outputs` (the fee is one of the outputs) in `height` points.
 /// `amount` formats a value for the labels. Returns the index of the hovered end, if any:
 /// `Ok(i)` for input `i`, `Err(i)` for output `i`.
-pub fn flow(ui: &mut Ui, inputs: &[End], outputs: &[End], height: f32, amount: &dyn Fn(u64) -> String) -> Option<Result<usize, usize>> {
+pub fn flow(
+    ui: &mut Ui,
+    inputs: &[End],
+    outputs: &[End],
+    height: f32,
+    amount: &dyn Fn(u64) -> String,
+) -> Option<Result<usize, usize>> {
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let p = ui.painter_at(rect);
@@ -69,7 +75,8 @@ pub fn flow(ui: &mut Ui, inputs: &[End], outputs: &[End], height: f32, amount: &
     let band = |v: u64| (v as f32 / total as f32 * trunk_h).max(MIN_BAND);
     let mid = inner.center().x;
     // A narrow waist where everything meets, as on mempool.space.
-    let trunk = Rect::from_center_size(pos2(mid, inner.center().y), vec2(inner.width() * 0.04, trunk_h));
+    let trunk =
+        Rect::from_center_size(pos2(mid, inner.center().y), vec2(inner.width() * 0.04, trunk_h));
 
     let hover = resp.hover_pos();
     let mut hovered = None;
@@ -94,7 +101,8 @@ pub fn flow(ui: &mut Ui, inputs: &[End], outputs: &[End], height: f32, amount: &
             .collect()
     };
     let at_trunk = |ends: &[End]| -> Vec<(f32, f32)> {
-        let widths: Vec<f32> = ends.iter().map(|e| e.value as f32 / total as f32 * trunk_h).collect();
+        let widths: Vec<f32> =
+            ends.iter().map(|e| e.value as f32 / total as f32 * trunk_h).collect();
         let mut y = trunk.top();
         widths
             .iter()
@@ -109,7 +117,8 @@ pub fn flow(ui: &mut Ui, inputs: &[End], outputs: &[End], height: f32, amount: &
     let side = |ends: &[End], left: bool, hovered: &mut Option<Result<usize, usize>>| {
         let outer = layout(ends);
         let inner_y = at_trunk(ends);
-        let (x0, x1) = if left { (inner.left(), trunk.left()) } else { (trunk.right(), inner.right()) };
+        let (x0, x1) =
+            if left { (inner.left(), trunk.left()) } else { (trunk.right(), inner.right()) };
         for (i, e) in ends.iter().enumerate() {
             let (oy, ow) = outer[i];
             let (ty, tw) = inner_y[i];
@@ -130,7 +139,11 @@ pub fn flow(ui: &mut Ui, inputs: &[End], outputs: &[End], height: f32, amount: &
             p.rect_filled(Rect::from_min_size(pos2(cap_x, oy), vec2(3.0, ow)), 0.0, c);
             let text_c = if lit { VALUE } else { LEGEND };
             let y = oy + ow / 2.0;
-            let (align, tx) = if left { (egui::Align2::RIGHT_CENTER, inner.left() - 8.0) } else { (egui::Align2::LEFT_CENTER, inner.right() + 8.0) };
+            let (align, tx) = if left {
+                (egui::Align2::RIGHT_CENTER, inner.left() - 8.0)
+            } else {
+                (egui::Align2::LEFT_CENTER, inner.right() + 8.0)
+            };
             let line = format!("{}  {}", amount(e.value), e.label);
             p.with_clip_rect(rect).text(pos2(tx, y), align, clip(&line, 34), figure(11.0), text_c);
         }
@@ -186,12 +199,21 @@ fn ribbon(a: Pos2, aw: f32, b: Pos2, bw: f32, fill: Color32, feather: f32) -> Sh
 }
 
 /// Lay a description of a transaction out as ends, fee last.
-pub fn ends_of(inputs: &[(u64, String, bool)], outputs: &[(u64, String, Kind)], fee: Option<u64>) -> (Vec<End>, Vec<End>) {
+pub fn ends_of(
+    inputs: &[(u64, String, bool)],
+    outputs: &[(u64, String, Kind)],
+    fee: Option<u64>,
+) -> (Vec<End>, Vec<End>) {
     let ins = inputs
         .iter()
-        .map(|(v, l, ours)| End { value: *v, label: l.clone(), kind: if *ours { Kind::Ours } else { Kind::Theirs } })
+        .map(|(v, l, ours)| End {
+            value: *v,
+            label: l.clone(),
+            kind: if *ours { Kind::Ours } else { Kind::Theirs },
+        })
         .collect();
-    let mut outs: Vec<End> = outputs.iter().map(|(v, l, k)| End { value: *v, label: l.clone(), kind: *k }).collect();
+    let mut outs: Vec<End> =
+        outputs.iter().map(|(v, l, k)| End { value: *v, label: l.clone(), kind: *k }).collect();
     if let Some(f) = fee.filter(|f| *f > 0) {
         outs.push(End { value: f, label: "fee".into(), kind: Kind::Fee });
     }
@@ -200,8 +222,12 @@ pub fn ends_of(inputs: &[(u64, String, bool)], outputs: &[(u64, String, Kind)], 
 
 /// A row of coloured keys for the kinds that appear in `ends`, in a fixed order.
 pub fn key(ui: &mut Ui, ends: &[&[End]]) {
-    const ORDER: [Kind; 6] = [Kind::Ours, Kind::Theirs, Kind::Pay, Kind::Change, Kind::Decoy, Kind::Fee];
-    let shown: Vec<Kind> = ORDER.into_iter().filter(|k| ends.iter().any(|side| side.iter().any(|e| e.kind == *k))).collect();
+    const ORDER: [Kind; 6] =
+        [Kind::Ours, Kind::Theirs, Kind::Pay, Kind::Change, Kind::Decoy, Kind::Fee];
+    let shown: Vec<Kind> = ORDER
+        .into_iter()
+        .filter(|k| ends.iter().any(|side| side.iter().any(|e| e.kind == *k)))
+        .collect();
     ui.horizontal(|ui| {
         for k in &shown {
             let (r, _) = ui.allocate_exact_size(Vec2::new(10.0, 10.0), Sense::hover());
@@ -235,7 +261,11 @@ mod tests {
 
     #[test]
     fn a_ribbon_is_a_closed_strip() {
-        let Shape::Mesh(m) = ribbon(pos2(0.0, 0.0), 10.0, pos2(100.0, 50.0), 4.0, Color32::WHITE, 1.0) else { panic!() };
+        let Shape::Mesh(m) =
+            ribbon(pos2(0.0, 0.0), 10.0, pos2(100.0, 50.0), 4.0, Color32::WHITE, 1.0)
+        else {
+            panic!()
+        };
         assert_eq!(m.vertices.len(), 4 * 29);
         assert_eq!(m.indices.len(), 18 * 28);
         assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
@@ -263,7 +293,12 @@ pub fn history(ui: &mut Ui, g: &crate::engine::graph::History) {
     let p = ui.painter_at(rect);
     p.rect_filled(rect, 2.0, WELL);
     let step = ((width - 80.0) / columns as f32).clamp(60.0, 220.0);
-    let at = |i: usize| pos2(rect.left() + 40.0 + g.nodes[i].depth as f32 * step, rect.top() + 18.0 + row_of[i] as f32 * 26.0);
+    let at = |i: usize| {
+        pos2(
+            rect.left() + 40.0 + g.nodes[i].depth as f32 * step,
+            rect.top() + 18.0 + row_of[i] as f32 * 26.0,
+        )
+    };
     for e in &g.edges {
         let (a, b) = (at(e.from), at(e.to));
         let colour = if e.change { TRACE } else { LEGEND };
@@ -293,10 +328,18 @@ pub fn history(ui: &mut Ui, g: &crate::engine::graph::History) {
         if hover.is_some_and(|h| h.distance(c) < 10.0) {
             tip = Some(i);
         }
-        let name = if n.label.is_empty() { format!("{}...", &n.txid.to_string()[..8]) } else { clip(&n.label, 18) };
+        let name = if n.label.is_empty() {
+            format!("{}...", &n.txid.to_string()[..8])
+        } else {
+            clip(&n.label, 18)
+        };
         let galley = p.layout_no_wrap(name, figure(10.5), LEGEND);
         let at_text = c + vec2(r + 5.0, -galley.size().y / 2.0);
-        p.rect_filled(Rect::from_min_size(at_text, galley.size()).expand2(vec2(3.0, 1.0)), 2.0, WELL);
+        p.rect_filled(
+            Rect::from_min_size(at_text, galley.size()).expand2(vec2(3.0, 1.0)),
+            2.0,
+            WELL,
+        );
         p.galley(at_text, galley, LEGEND);
     }
     if let Some(i) = tip {
@@ -317,7 +360,12 @@ pub fn history(ui: &mut Ui, g: &crate::engine::graph::History) {
 
 pub fn history_key(ui: &mut Ui) {
     ui.horizontal(|ui| {
-        for (c, t) in [(OK, "one source"), (egui_bench::prelude::WARN, "merges coins or has warnings"), (FAULT, "merges a KYC source"), (TRACE, "line is change")] {
+        for (c, t) in [
+            (OK, "one source"),
+            (egui_bench::prelude::WARN, "merges coins or has warnings"),
+            (FAULT, "merges a KYC source"),
+            (TRACE, "line is change"),
+        ] {
             let (dot, _) = ui.allocate_exact_size(vec2(10.0, 14.0), Sense::hover());
             ui.painter().circle_filled(dot.center(), 3.5, c);
             ui.label(egui::RichText::new(t).size(10.5).color(LEGEND));

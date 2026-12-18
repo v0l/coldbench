@@ -4,7 +4,9 @@
 use super::{Hist, NetError};
 use bdk_wallet::bitcoin::block::Header;
 use bdk_wallet::bitcoin::hashes::{Hash, sha256};
-use bdk_wallet::bitcoin::{Amount, BlockHash, OutPoint, Script, Transaction, TxOut, Txid, consensus};
+use bdk_wallet::bitcoin::{
+    Amount, BlockHash, OutPoint, Script, Transaction, TxOut, Txid, consensus,
+};
 use esplora_client::api::{MerkleProof, Tx};
 use std::time::Duration;
 
@@ -28,7 +30,8 @@ impl Esplora {
     }
 
     async fn get(&self, path: &str) -> Result<reqwest::Response, NetError> {
-        let r = self.http.get(format!("{}{path}", self.url)).send().await.map_err(|e| self.down(e))?;
+        let r =
+            self.http.get(format!("{}{path}", self.url)).send().await.map_err(|e| self.down(e))?;
         let code = r.status().as_u16();
         match code {
             200..=299 => Ok(r),
@@ -77,12 +80,18 @@ impl Esplora {
             for t in &page {
                 for v in &t.vin {
                     if let Some(p) = &v.prevout {
-                        let o = TxOut { value: Amount::from_sat(p.value), script_pubkey: p.scriptpubkey.clone() };
+                        let o = TxOut {
+                            value: Amount::from_sat(p.value),
+                            script_pubkey: p.scriptpubkey.clone(),
+                        };
                         prev.push((OutPoint::new(v.txid, v.vout), o));
                     }
                 }
             }
-            out.extend(page.into_iter().map(|t| Hist { txid: t.txid, height: t.status.block_height.filter(|_| t.status.confirmed) }));
+            out.extend(page.into_iter().map(|t| Hist {
+                txid: t.txid,
+                height: t.status.block_height.filter(|_| t.status.confirmed),
+            }));
             // The first page holds up to 50 mempool and 25 confirmed; later pages 25 confirmed.
             if confirmed < 25 || n == 0 || last.is_none() {
                 break;
@@ -95,9 +104,13 @@ impl Esplora {
 
     pub async fn tx(&self, txid: Txid) -> Result<Transaction, NetError> {
         let hex = self.text(&format!("/tx/{txid}/hex")).await?;
-        let tx: Transaction = consensus::encode::deserialize_hex(hex.trim()).map_err(|e| NetError::Refused(format!("{}: {e}", self.url)))?;
+        let tx: Transaction = consensus::encode::deserialize_hex(hex.trim())
+            .map_err(|e| NetError::Refused(format!("{}: {e}", self.url)))?;
         if tx.compute_txid() != txid {
-            return Err(NetError::Lied(format!("{}: sent a different transaction than asked for", self.url)));
+            return Err(NetError::Lied(format!(
+                "{}: sent a different transaction than asked for",
+                self.url
+            )));
         }
         Ok(tx)
     }
@@ -108,21 +121,38 @@ impl Esplora {
     }
 
     pub async fn header(&self, height: u32) -> Result<Header, NetError> {
-        let hash: BlockHash = self.text(&format!("/block-height/{height}")).await?.trim().parse().map_err(|_| NetError::Refused(format!("{}: a bad block hash", self.url)))?;
+        let hash: BlockHash =
+            self.text(&format!("/block-height/{height}"))
+                .await?
+                .trim()
+                .parse()
+                .map_err(|_| NetError::Refused(format!("{}: a bad block hash", self.url)))?;
         let hex = self.text(&format!("/block/{hash}/header")).await?;
-        let h: Header = consensus::encode::deserialize_hex(hex.trim()).map_err(|e| NetError::Refused(format!("{}: {e}", self.url)))?;
+        let h: Header = consensus::encode::deserialize_hex(hex.trim())
+            .map_err(|e| NetError::Refused(format!("{}: {e}", self.url)))?;
         if h.block_hash() != hash {
-            return Err(NetError::Lied(format!("{}: a header that does not hash to its block", self.url)));
+            return Err(NetError::Lied(format!(
+                "{}: a header that does not hash to its block",
+                self.url
+            )));
         }
         Ok(h)
     }
 
     pub async fn genesis(&self) -> Result<BlockHash, NetError> {
-        self.text("/block-height/0").await?.trim().parse().map_err(|_| NetError::Refused(format!("{}: a bad block hash", self.url)))
+        self.text("/block-height/0")
+            .await?
+            .trim()
+            .parse()
+            .map_err(|_| NetError::Refused(format!("{}: a bad block hash", self.url)))
     }
 
     pub async fn tip(&self) -> Result<u32, NetError> {
-        self.text("/blocks/tip/height").await?.trim().parse().map_err(|_| NetError::Refused(format!("{}: a bad height", self.url)))
+        self.text("/blocks/tip/height")
+            .await?
+            .trim()
+            .parse()
+            .map_err(|_| NetError::Refused(format!("{}: a bad height", self.url)))
     }
 
     pub async fn broadcast(&self, tx: &Transaction) -> Result<Txid, NetError> {
@@ -159,6 +189,9 @@ impl Esplora {
     /// Bitcoin's price in each fiat currency, from mempool.space's API (`/v1/prices`).
     pub async fn prices(&self) -> Result<std::collections::BTreeMap<String, f64>, NetError> {
         let raw: std::collections::BTreeMap<String, f64> = self.json("/v1/prices").await?;
-        Ok(raw.into_iter().filter(|(k, v)| k.len() == 3 && k.chars().all(|c| c.is_ascii_uppercase()) && *v > 0.0).collect())
+        Ok(raw
+            .into_iter()
+            .filter(|(k, v)| k.len() == 3 && k.chars().all(|c| c.is_ascii_uppercase()) && *v > 0.0)
+            .collect())
     }
 }

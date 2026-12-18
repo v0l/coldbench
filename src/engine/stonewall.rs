@@ -88,7 +88,10 @@ pub fn split(bundles: &[Bundle], target: u64) -> Option<(Side, Side)> {
     }
     let (_, a, b) = best?;
     let gather = |side: &[usize]| -> Side {
-        (side.iter().flat_map(|&i| bundles[i].coins.clone()).collect(), side.iter().map(|&i| bundles[i].value).sum())
+        (
+            side.iter().flat_map(|&i| bundles[i].coins.clone()).collect(),
+            side.iter().map(|&i| bundles[i].value).sum(),
+        )
     };
     Some((gather(&a), gather(&b)))
 }
@@ -137,14 +140,19 @@ impl Account {
         })?;
 
         let decoy = self.wallet.reveal_next_address(KeychainKind::Internal).address.script_pubkey();
-        let change_a = self.wallet.reveal_next_address(KeychainKind::Internal).address.script_pubkey();
-        let change_b = self.wallet.reveal_next_address(KeychainKind::Internal).address.script_pubkey();
+        let change_a =
+            self.wallet.reveal_next_address(KeychainKind::Internal).address.script_pubkey();
+        let change_b =
+            self.wallet.reveal_next_address(KeychainKind::Internal).address.script_pubkey();
         let all: Vec<OutPoint> = a.iter().chain(&b).copied().collect();
         let fee_rate = FeeRate::from_sat_per_kwu((rate * 250.0).round() as u64);
 
         // Built twice: first to learn the fee of exactly this shape, then with change A set so
         // each side pays half of it. Same inputs and outputs both times, so the same fee.
-        let locktime = bdk_wallet::bitcoin::absolute::LockTime::from_height(super::blend_in_locktime(self.tip())).expect("a height");
+        let locktime = bdk_wallet::bitcoin::absolute::LockTime::from_height(
+            super::blend_in_locktime(self.tip()),
+        )
+        .expect("a height");
         let mut fee = 0u64;
         let mut psbt = None;
         for pass in 0..2 {
@@ -203,23 +211,37 @@ mod tests {
     use bdk_wallet::bitcoin::hashes::Hash;
 
     fn bundle(n: u8, value: u64, coins: usize) -> Bundle {
-        Bundle { value, coins: (0..coins).map(|i| OutPoint::new(Txid::hash(&[n]), i as u32)).collect() }
+        Bundle {
+            value,
+            coins: (0..coins).map(|i| OutPoint::new(Txid::hash(&[n]), i as u32)).collect(),
+        }
     }
 
     #[test]
     fn halves_each_reach_the_target_and_never_share_an_address() {
-        let bundles = vec![bundle(1, 60_000, 1), bundle(2, 50_000, 2), bundle(3, 10_000, 1), bundle(4, 5_000, 1)];
+        let bundles = vec![
+            bundle(1, 60_000, 1),
+            bundle(2, 50_000, 2),
+            bundle(3, 10_000, 1),
+            bundle(4, 5_000, 1),
+        ];
         let ((a, va), (b, vb)) = split(&bundles, 45_000).unwrap();
         assert!(va >= 45_000 && vb >= 45_000);
         assert!(a.iter().all(|o| !b.contains(o)));
         let two = &bundles[1].coins;
-        assert!(two.iter().all(|o| a.contains(o)) || two.iter().all(|o| b.contains(o)), "an address stays on one side");
+        assert!(
+            two.iter().all(|o| a.contains(o)) || two.iter().all(|o| b.contains(o)),
+            "an address stays on one side"
+        );
         assert_eq!(a.len() + b.len(), 3, "the two big addresses alone do it");
     }
 
     #[test]
     fn not_enough_for_two_halves_is_none() {
-        assert!(split(&[bundle(1, 100_000, 1), bundle(2, 10_000, 1)], 45_000).is_none(), "one coin cannot be both halves");
+        assert!(
+            split(&[bundle(1, 100_000, 1), bundle(2, 10_000, 1)], 45_000).is_none(),
+            "one coin cannot be both halves"
+        );
         assert!(split(&[bundle(1, 30_000, 1), bundle(2, 30_000, 1)], 40_000).is_none());
     }
 }

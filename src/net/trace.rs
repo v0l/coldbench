@@ -182,7 +182,11 @@ mod tests {
 
         fn spender(&self, outpoint: OutPoint, _spk: &ScriptBuf) -> Result<Option<Txid>, String> {
             self.asked.set(self.asked.get() + 1);
-            Ok(self.txs.values().find(|t| t.input.iter().any(|i| i.previous_output == outpoint)).map(|t| t.compute_txid()))
+            Ok(self
+                .txs
+                .values()
+                .find(|t| t.input.iter().any(|i| i.previous_output == outpoint))
+                .map(|t| t.compute_txid()))
         }
     }
 
@@ -198,9 +202,17 @@ mod tests {
             lock_time: LockTime::ZERO,
             input: inputs
                 .into_iter()
-                .map(|p| TxIn { previous_output: p, script_sig: ScriptBuf::new(), sequence: Sequence(0xffff_fffd), witness: Witness::new() })
+                .map(|p| TxIn {
+                    previous_output: p,
+                    script_sig: ScriptBuf::new(),
+                    sequence: Sequence(0xffff_fffd),
+                    witness: Witness::new(),
+                })
                 .collect(),
-            output: outputs.into_iter().map(|(s, v)| TxOut { value: Amount::from_sat(v), script_pubkey: s }).collect(),
+            output: outputs
+                .into_iter()
+                .map(|(s, v)| TxOut { value: Amount::from_sat(v), script_pubkey: s })
+                .collect(),
         }
     }
 
@@ -220,7 +232,10 @@ mod tests {
         let mut value = 10_000_000u64;
         let mut first = None;
         for step in 0..5u8 {
-            let tx = make(vec![prev], vec![(wpkh(50 + step), 100_000 + step as u64), (wpkh(100 + step), value - 100_500)]);
+            let tx = make(
+                vec![prev],
+                vec![(wpkh(50 + step), 100_000 + step as u64), (wpkh(100 + step), value - 100_500)],
+            );
             first.get_or_insert(tx.compute_txid());
             prev = OutPoint::new(tx.compute_txid(), 1);
             value -= 100_500;
@@ -234,7 +249,8 @@ mod tests {
     #[test]
     fn an_exchange_like_payout_nearby_is_named() {
         let funding = root();
-        let spend = make(vec![OutPoint::new(funding.compute_txid(), 0)], vec![(wpkh(9), 9_000_000)]);
+        let spend =
+            make(vec![OutPoint::new(funding.compute_txid(), 0)], vec![(wpkh(9), 9_000_000)]);
         let outs: Vec<(ScriptBuf, u64)> = (0..12u8)
             .map(|n| {
                 let mut b = vec![0xa9, 0x14];
@@ -246,7 +262,10 @@ mod tests {
         let payout = make(vec![OutPoint::new(spend.compute_txid(), 0)], outs);
         let f = fake(vec![funding, spend.clone(), payout]);
         let found = trace(&f, &[spend.compute_txid()], 2).unwrap();
-        assert!(found.iter().any(|x| x.text.contains("1 hop") && x.text.contains("exchange")), "{found:?}");
+        assert!(
+            found.iter().any(|x| x.text.contains("1 hop") && x.text.contains("exchange")),
+            "{found:?}"
+        );
     }
 
     #[test]
@@ -271,7 +290,10 @@ mod tests {
     #[test]
     fn a_server_error_is_reported_not_swallowed() {
         let f = fake(vec![]);
-        assert!(trace(&f, &[Txid::from_raw_hash(bdk_wallet::bitcoin::hashes::Hash::hash(&[1]))], 2).is_err());
+        assert!(
+            trace(&f, &[Txid::from_raw_hash(bdk_wallet::bitcoin::hashes::Hash::hash(&[1]))], 2)
+                .is_err()
+        );
     }
 
     #[test]
@@ -279,7 +301,8 @@ mod tests {
         use super::super::servers::Server;
         assert!(own_esplora(&[]).is_none());
         assert!(own_esplora(&[Server::electrum("host:50002", "x")]).is_none());
-        let both = [Server::electrum("host:50002", "x"), Server::esplora("http://127.0.0.1:1/api", "y")];
+        let both =
+            [Server::electrum("host:50002", "x"), Server::esplora("http://127.0.0.1:1/api", "y")];
         assert_eq!(own_esplora(&both).unwrap().url, "http://127.0.0.1:1/api");
     }
 
@@ -293,13 +316,17 @@ mod tests {
         let mut value = 10_000_000u64;
         let mut first = None;
         for step in 0..5u8 {
-            let tx = make(vec![prev], vec![(wpkh(50 + step), 100_000 + step as u64), (wpkh(100 + step), value - 100_500)]);
+            let tx = make(
+                vec![prev],
+                vec![(wpkh(50 + step), 100_000 + step as u64), (wpkh(100 + step), value - 100_500)],
+            );
             first.get_or_insert(tx.compute_txid());
             prev = OutPoint::new(tx.compute_txid(), 1);
             value -= 100_500;
             list.push(tx);
         }
-        let by_id: HashMap<Txid, Transaction> = list.iter().map(|t| (t.compute_txid(), t.clone())).collect();
+        let by_id: HashMap<Txid, Transaction> =
+            list.iter().map(|t| (t.compute_txid(), t.clone())).collect();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let paths = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -314,27 +341,42 @@ mod tests {
                 log.lock().unwrap().push(path.clone());
                 let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
                 let body = match parts.as_slice() {
-                    ["api", "tx", id, "hex"] => by_id.get(&id.parse::<Txid>().unwrap()).map(serialize_hex),
+                    ["api", "tx", id, "hex"] => {
+                        by_id.get(&id.parse::<Txid>().unwrap()).map(serialize_hex)
+                    }
                     ["api", "tx", id, "outspend", vout] => {
                         let op = OutPoint::new(id.parse().unwrap(), vout.parse().unwrap());
-                        let hit = by_id.values().find(|t| t.input.iter().any(|i| i.previous_output == op));
+                        let hit = by_id
+                            .values()
+                            .find(|t| t.input.iter().any(|i| i.previous_output == op));
                         Some(match hit {
-                            Some(t) => format!("{{\"spent\":true,\"txid\":\"{}\"}}", t.compute_txid()),
+                            Some(t) => {
+                                format!("{{\"spent\":true,\"txid\":\"{}\"}}", t.compute_txid())
+                            }
                             None => "{\"spent\":false}".to_string(),
                         })
                     }
                     _ => None,
                 };
                 let reply = match body {
-                    Some(b) => format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()),
-                    None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string(),
+                    Some(b) => format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}",
+                        b.len()
+                    ),
+                    None => {
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                            .to_string()
+                    }
                 };
                 let _ = s.write_all(reply.as_bytes());
             }
         });
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
         let remote = Remote::new(&format!("http://127.0.0.1:{port}/api"), rt.handle().clone());
-        let found = std::thread::spawn(move || trace(&remote, &[first.unwrap()], 5)).join().unwrap().unwrap();
+        let found = std::thread::spawn(move || trace(&remote, &[first.unwrap()], 5))
+            .join()
+            .unwrap()
+            .unwrap();
         assert!(found.iter().any(|x| x.text.contains("peel chain")), "{found:?}");
         let asked = paths.lock().unwrap();
         assert!(!asked.is_empty() && asked.iter().all(|p| p.starts_with("/api/tx/")), "{asked:?}");
@@ -358,7 +400,9 @@ impl Lookup for Remote {
     }
 
     fn spender(&self, outpoint: OutPoint, _spk: &ScriptBuf) -> Result<Option<Txid>, String> {
-        self.rt.block_on(self.esplora.spender(outpoint.txid, outpoint.vout)).map_err(|e| e.to_string())
+        self.rt
+            .block_on(self.esplora.spender(outpoint.txid, outpoint.vout))
+            .map_err(|e| e.to_string())
     }
 }
 

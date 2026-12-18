@@ -23,7 +23,9 @@ use bdk_wallet::KeychainKind;
 use bdk_wallet::bitcoin::block::Header;
 use bdk_wallet::bitcoin::hashes::{Hash, sha256, sha256d};
 use bdk_wallet::bitcoin::pow::Target;
-use bdk_wallet::bitcoin::{BlockHash, Network, OutPoint, ScriptBuf, Transaction, TxMerkleNode, TxOut, Txid};
+use bdk_wallet::bitcoin::{
+    BlockHash, Network, OutPoint, ScriptBuf, Transaction, TxMerkleNode, TxOut, Txid,
+};
 use bdk_wallet::chain::spk_client::{FullScanRequest, FullScanResponse};
 use bdk_wallet::chain::{BlockId, CheckPoint, ConfirmationBlockTime, TxUpdate};
 use futures::future::join_all;
@@ -90,7 +92,9 @@ impl Backend {
     async fn connect(server: Server, pins: Pins) -> Result<Backend, NetError> {
         let client = match server.protocol {
             Protocol::Esplora => Client::Esplora(esplora::Esplora::new(&server.url)),
-            Protocol::Electrum => Client::Electrum(electrum::Electrum::connect(&server.url, pins).await?),
+            Protocol::Electrum => {
+                Client::Electrum(electrum::Electrum::connect(&server.url, pins).await?)
+            }
         };
         Ok(Backend { server, client, limit: Semaphore::new(PER_SERVER) })
     }
@@ -114,7 +118,10 @@ impl Backend {
             Client::Esplora(c) => {
                 let (branch, pos, at) = c.proof(txid).await?;
                 if at != height {
-                    return Err(NetError::Lied(format!("{}: put {txid} at two heights", self.server.url)));
+                    return Err(NetError::Lied(format!(
+                        "{}: put {txid} at two heights",
+                        self.server.url
+                    )));
                 }
                 Ok((branch, pos))
             }
@@ -190,14 +197,22 @@ pub struct Pool {
 
 impl Pool {
     /// Connect to every server, at most `parallel` at a time, keeping those on `network`.
-    pub async fn connect(servers: Vec<Server>, network: Network, salt: &[u8], parallel: usize, pins: Pins) -> Result<Pool, String> {
+    pub async fn connect(
+        servers: Vec<Server>,
+        network: Network,
+        salt: &[u8],
+        parallel: usize,
+        pins: Pins,
+    ) -> Result<Pool, String> {
         let limit = Arc::new(Semaphore::new(parallel.max(1)));
         let genesis = bdk_wallet::bitcoin::constants::genesis_block(network).block_hash();
         let tries = servers.into_iter().map(|s| {
             let (limit, pins) = (limit.clone(), pins.clone());
             async move {
                 let _p = limit.acquire().await.expect("never closed");
-                let b = Backend::connect(s.clone(), pins).await.map_err(|e| (s.clone(), e.to_string()))?;
+                let b = Backend::connect(s.clone(), pins)
+                    .await
+                    .map_err(|e| (s.clone(), e.to_string()))?;
                 match b.genesis().await {
                     Ok(g) if g == genesis => Ok(b),
                     Ok(_) => Err((s, "it is on another network".to_string())),
@@ -224,7 +239,14 @@ impl Pool {
             }
         }
         report.servers = backends.len();
-        Ok(Pool { backends, operators, salt: salt.to_vec(), limit, network, report: Mutex::new(report) })
+        Ok(Pool {
+            backends,
+            operators,
+            salt: salt.to_vec(),
+            limit,
+            network,
+            report: Mutex::new(report),
+        })
     }
 
     pub fn operators(&self) -> usize {
@@ -326,13 +348,19 @@ impl Pool {
     }
 
     /// A header at `height` from `b`, with its work checked.
-    async fn header(&self, b: &Backend, height: u32, cache: &Mutex<HashMap<(String, u32), Header>>) -> Result<Header, NetError> {
+    async fn header(
+        &self,
+        b: &Backend,
+        height: u32,
+        cache: &Mutex<HashMap<(String, u32), Header>>,
+    ) -> Result<Header, NetError> {
         let key = (b.server.operator.clone(), height);
         if let Some(h) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
             return Ok(*h);
         }
         let h = self.on(b, || b.header(height)).await?;
-        check_work(&h, self.network).map_err(|why| NetError::Lied(format!("{}: {why}", b.server.url)))?;
+        check_work(&h, self.network)
+            .map_err(|why| NetError::Lied(format!("{}: {why}", b.server.url)))?;
         cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, h);
         Ok(h)
     }
@@ -368,17 +396,25 @@ impl Pool {
                 let asks = spks.iter().map(|(i, spk)| async move {
                     let order = self.ranking(spk.as_bytes());
                     let s = spk.clone();
-                    let r = self.ask(&order, move |b| {
-                        let s = s.clone();
-                        async move { b.history(&s).await }
-                    })
-                    .await;
+                    let r = self
+                        .ask(&order, move |b| {
+                            let s = s.clone();
+                            async move { b.history(&s).await }
+                        })
+                        .await;
                     (*i, r)
                 });
                 for (i, r) in join_all(asks).await {
-                    let (b, (hist, prev)) = r.map_err(|e| format!("an address could not be checked: {e}"))?;
+                    let (b, (hist, prev)) =
+                        r.map_err(|e| format!("an address could not be checked: {e}"))?;
                     prevouts.extend(prev);
-                    *self.report.lock().unwrap_or_else(|e| e.into_inner()).spread.entry(b.server.operator.clone()).or_default() += 1;
+                    *self
+                        .report
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .spread
+                        .entry(b.server.operator.clone())
+                        .or_default() += 1;
                     if !hist.is_empty() {
                         active = Some(active.map_or(i, |a| a.max(i)));
                     }
@@ -413,9 +449,15 @@ impl Pool {
                         let (branch, pos) = self.on(&b, || b.proof(txid, h)).await?;
                         let header = self.header(&b, h, headers).await?;
                         if merkle_root(txid, &branch, pos) != header.merkle_root {
-                            return Err(NetError::Lied(format!("{}: a proof for {txid} that does not lead to block {h}", b.server.url)));
+                            return Err(NetError::Lied(format!(
+                                "{}: a proof for {txid} that does not lead to block {h}",
+                                b.server.url
+                            )));
                         }
-                        Some(ConfirmationBlockTime { block_id: BlockId { height: h, hash: header.block_hash() }, confirmation_time: header.time as u64 })
+                        Some(ConfirmationBlockTime {
+                            block_id: BlockId { height: h, hash: header.block_hash() },
+                            confirmation_time: header.time as u64,
+                        })
                     }
                     _ => None,
                 };
@@ -467,7 +509,8 @@ impl Pool {
             }
             want.into_iter().map(|(t, b)| (b, t)).collect()
         };
-        let parents = missing.iter().map(|(b, t)| async move { self.on(b, || b.tx(*t)).await.ok() });
+        let parents =
+            missing.iter().map(|(b, t)| async move { self.on(b, || b.tx(*t)).await.ok() });
         for parent in join_all(parents).await.into_iter().flatten() {
             let txid = parent.compute_txid();
             for (n, o) in parent.output.into_iter().enumerate() {
@@ -492,7 +535,11 @@ impl Pool {
 
     /// A chain update that connects to `local`: the point where the servers agree with it, the
     /// blocks the new confirmations are in, and the tip.
-    async fn chain(&self, local: CheckPoint, anchors: Vec<BlockId>) -> Result<CheckPoint, NetError> {
+    async fn chain(
+        &self,
+        local: CheckPoint,
+        anchors: Vec<BlockId>,
+    ) -> Result<CheckPoint, NetError> {
         let (tip_h, b) = self.tip().await?;
         let tip_header = self.header(&b, tip_h, &Mutex::default()).await?;
         let mut agree = None;
@@ -512,7 +559,9 @@ impl Pool {
             }
             conflicts.push(BlockId { height: cp.height(), hash });
         }
-        let mut tip = agree.ok_or_else(|| NetError::Lied(format!("{}: shares no block with the saved chain", b.server.url)))?;
+        let mut tip = agree.ok_or_else(|| {
+            NetError::Lied(format!("{}: shares no block with the saved chain", b.server.url))
+        })?;
         tip = tip.extend(conflicts.into_iter().rev()).expect("conflicts are in order");
         for a in anchors {
             if tip.get(a.height).is_none_or(|c| c.hash() != a.hash) {
@@ -555,7 +604,8 @@ impl Pool {
 /// handshakes with servers that are never asked, and nothing about the wallet is sent, so a few
 /// servers are raced at once and the rest are only tried if all of those fail.
 pub async fn prices(servers: &[Server]) -> Result<Prices, String> {
-    let esplora: Vec<&Server> = servers.iter().filter(|s| s.protocol == Protocol::Esplora).collect();
+    let esplora: Vec<&Server> =
+        servers.iter().filter(|s| s.protocol == Protocol::Esplora).collect();
     if esplora.is_empty() {
         return Err("none of the servers is an Esplora server, which is what gives prices".into());
     }
@@ -619,7 +669,8 @@ pub fn merkle_root(txid: Txid, branch: &[Txid], pos: u32) -> TxMerkleNode {
 fn check_work(h: &Header, network: Network) -> Result<(), String> {
     h.validate_pow(h.target()).map_err(|_| "a header without the work it claims".to_string())?;
     if network == Network::Bitcoin {
-        let floor = Target::from_compact(bdk_wallet::bitcoin::CompactTarget::from_consensus(0x1800_ffff));
+        let floor =
+            Target::from_compact(bdk_wallet::bitcoin::CompactTarget::from_consensus(0x1800_ffff));
         if h.target() > floor {
             return Err("a header far too easy for mainnet".into());
         }
@@ -641,7 +692,12 @@ fn pick(map: &HashMap<u16, f64>) -> Fees {
     let at = |target: u16| -> f64 {
         let mut keys: Vec<&u16> = map.keys().collect();
         keys.sort();
-        keys.into_iter().find(|k| **k >= target).or_else(|| map.keys().max()).and_then(|k| map.get(k)).copied().unwrap_or(1.0)
+        keys.into_iter()
+            .find(|k| **k >= target)
+            .or_else(|| map.keys().max())
+            .and_then(|k| map.get(k))
+            .copied()
+            .unwrap_or(1.0)
     };
     // Blocks clear below 1 sat/vB now; nodes relay down to 0.1.
     let floor = |v: f64| (v.max(MIN_RATE) * 10.0).round() / 10.0;

@@ -58,7 +58,13 @@ fn main() -> eframe::Result<()> {
             if args.iter().any(|a| a == "--add") {
                 app.new_wallet = Some(Default::default());
             }
-            logging::startup(&started_in, log.as_deref(), app.accounts.len(), app.locked.len(), &app.settings);
+            logging::startup(
+                &started_in,
+                log.as_deref(),
+                app.accounts.len(),
+                app.locked.len(),
+                &app.settings,
+            );
             Ok(Box::new(app))
         }),
     )

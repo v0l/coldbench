@@ -3,9 +3,9 @@
 //! local bitcoind. `cargo run --example regtest_demo DIR sign FILE.psbt` signs a PSBT with that
 //! seed, standing in for the device, and writes FILE.signed.psbt. The wallet syncs from the
 //! Esplora server on 127.0.0.1:3002, which is where regtest looks by default.
+use bdk_wallet::bitcoin::Network;
 use bdk_wallet::bitcoin::bip32::{Xpriv, Xpub};
 use bdk_wallet::bitcoin::secp256k1::Secp256k1;
-use bdk_wallet::bitcoin::Network;
 use coldbench::engine::{Account, Meta};
 use hww::{Kind, Script};
 
@@ -14,7 +14,10 @@ const SEED: &str = "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let dir = std::path::PathBuf::from(args.get(1).expect("a folder"));
-    let seed: Vec<u8> = (0..SEED.len()).step_by(2).map(|i| u8::from_str_radix(&SEED[i..i + 2], 16).unwrap()).collect();
+    let seed: Vec<u8> = (0..SEED.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&SEED[i..i + 2], 16).unwrap())
+        .collect();
     let secp = Secp256k1::new();
     let m = Xpriv::new_master(Network::Regtest, &seed).unwrap();
 

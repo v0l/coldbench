@@ -28,7 +28,8 @@ pub fn rows(
     mut paint: impl FnMut(usize, &egui::Painter, Rect, &Cols),
 ) -> Option<usize> {
     let width = ui.available_width();
-    let scaled: Vec<(&str, f32)> = columns.iter().map(|(n, _)| *n).zip(fit(columns, give.flex, give.spare, width)).collect();
+    let scaled: Vec<(&str, f32)> =
+        columns.iter().map(|(n, _)| *n).zip(fit(columns, give.flex, give.spare, width)).collect();
     let (head, _) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::hover());
     let shown: Vec<(&str, f32)> = scaled.iter().copied().filter(|(_, w)| *w > 0.0).collect();
     table::header(&ui.painter_at(head), head, &shown);
@@ -41,11 +42,11 @@ pub fn rows(
         })
         .collect();
     let mut clicked = None;
-    egui::ScrollArea::vertical().id_salt(id).max_height(give.height).auto_shrink([false, true]).show_rows(
-        ui,
-        ROW_H,
-        n,
-        |ui, range| {
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .max_height(give.height)
+        .auto_shrink([false, true])
+        .show_rows(ui, ROW_H, n, |ui, range| {
             for i in range {
                 let (r, resp) = ui.allocate_exact_size(Vec2::new(width, ROW_H), Sense::click());
                 let p = ui.painter_at(r);
@@ -61,14 +62,18 @@ pub fn rows(
                     clicked = Some(i);
                 }
             }
-        },
-    );
+        });
     clicked
 }
 
 pub fn column_for<'a>(ui: &Ui, texts: impl Iterator<Item = &'a str>, least: f32) -> f32 {
     let font = egui_bench::theme::figure(11.0);
-    texts.fold(least, |w, t| w.max(ui.painter().layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x + 10.0))
+    texts.fold(least, |w, t| {
+        w.max(
+            ui.painter().layout_no_wrap(t.to_owned(), font.clone(), egui::Color32::WHITE).size().x
+                + 10.0,
+        )
+    })
 }
 
 pub fn fit(columns: &[(&str, f32)], flex: &[usize], spare: &[usize], width: f32) -> Vec<f32> {
@@ -130,23 +135,41 @@ pub fn uri(address: &str) -> String {
 
 /// The library's `hero`, with what the figure is worth in the chosen currency, small and gray at
 /// the right edge under the unit, on the same line as the label so the label keeps its place.
-pub fn hero_sub(ui: &mut Ui, label: &str, v: &str, unit: &str, sub: Option<&str>, tint: egui::Color32) {
+pub fn hero_sub(
+    ui: &mut Ui,
+    label: &str,
+    v: &str,
+    unit: &str,
+    sub: Option<&str>,
+    tint: egui::Color32,
+) {
     use egui_bench::prelude::LEGEND;
     use egui_bench::theme::{self, LEGEND_SIZE};
     const SIZE: f32 = 42.0;
     let figure_g = ui.painter().layout_no_wrap(v.to_owned(), theme::figure(SIZE), tint);
-    let unit_g = ui.painter().layout_no_wrap(unit.to_uppercase(), theme::legend_font(14.0), tint.gamma_multiply(0.75));
+    let unit_g = ui.painter().layout_no_wrap(
+        unit.to_uppercase(),
+        theme::legend_font(14.0),
+        tint.gamma_multiply(0.75),
+    );
     let sub_g = sub.map(|t| ui.painter().layout_no_wrap(t.to_owned(), theme::figure(11.5), LEGEND));
-    let label_g = ui.painter().layout_no_wrap(label.to_uppercase(), theme::legend_font(LEGEND_SIZE), LEGEND);
+    let label_g =
+        ui.painter().layout_no_wrap(label.to_uppercase(), theme::legend_font(LEGEND_SIZE), LEGEND);
     let top_w = figure_g.size().x + 5.0 + unit_g.size().x;
     let under_w = label_g.size().x + 16.0 + sub_g.as_ref().map_or(0.0, |g| g.size().x);
     let row_h = label_g.size().y.max(sub_g.as_ref().map_or(0.0, |g| g.size().y));
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(top_w.max(under_w), figure_g.size().y + 1.0 + row_h), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(top_w.max(under_w), figure_g.size().y + 1.0 + row_h),
+        Sense::hover(),
+    );
     if !ui.is_rect_visible(rect) {
         return;
     }
     let base = rect.top() + figure_g.size().y;
-    let unit_at = egui::pos2(rect.left() + figure_g.size().x + 5.0, base - unit_g.size().y - figure_g.size().y * 0.14);
+    let unit_at = egui::pos2(
+        rect.left() + figure_g.size().x + 5.0,
+        base - unit_g.size().y - figure_g.size().y * 0.14,
+    );
     let p = ui.painter();
     p.galley(rect.left_top(), figure_g, tint);
     p.galley(unit_at, unit_g, tint);
@@ -154,18 +177,29 @@ pub fn hero_sub(ui: &mut Ui, label: &str, v: &str, unit: &str, sub: Option<&str>
     if let Some(g) = sub_g {
         // Right edge of the figure and its unit, not of the box, which may be wider.
         let right = rect.left() + top_w;
-        p.galley(egui::pos2(right - g.size().x, base + 1.0 + (row_h - g.size().y) / 2.0), g, LEGEND);
+        p.galley(
+            egui::pos2(right - g.size().x, base + 1.0 + (row_h - g.size().y) / 2.0),
+            g,
+            LEGEND,
+        );
     }
 }
 
 pub fn readout_sub(ui: &mut Ui, label: &str, v: &str, sub: Option<&str>, tint: egui::Color32) {
     use egui_bench::prelude::{LEGEND, READOUT_W};
     use egui_bench::theme::{self, LEGEND_SIZE};
-    let label_g = ui.painter().layout_no_wrap(label.to_uppercase(), theme::legend_font(LEGEND_SIZE), LEGEND);
+    let label_g =
+        ui.painter().layout_no_wrap(label.to_uppercase(), theme::legend_font(LEGEND_SIZE), LEGEND);
     let value_g = ui.painter().layout_no_wrap(v.to_owned(), theme::figure(17.0), tint);
     let sub_g = sub.map(|t| ui.painter().layout_no_wrap(t.to_owned(), theme::figure(11.5), LEGEND));
-    let w = [Some(&label_g), Some(&value_g), sub_g.as_ref()].into_iter().flatten().fold(READOUT_W, |w, g| w.max(g.size().x));
-    let h = label_g.size().y + 2.0 + value_g.size().y + sub_g.as_ref().map_or(0.0, |g| g.size().y + 1.0);
+    let w = [Some(&label_g), Some(&value_g), sub_g.as_ref()]
+        .into_iter()
+        .flatten()
+        .fold(READOUT_W, |w, g| w.max(g.size().x));
+    let h = label_g.size().y
+        + 2.0
+        + value_g.size().y
+        + sub_g.as_ref().map_or(0.0, |g| g.size().y + 1.0);
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h), Sense::hover());
     if !ui.is_rect_visible(rect) {
         return;
@@ -199,12 +233,10 @@ mod tests {
         let mut wide = 0.0;
         let mut narrow = 0.0;
         let mut out = ctx.run_ui(Default::default(), |ui| {
-            {
-                wide = fixed(ui, Key::new("add wallet")).rect.width();
-                ui.allocate_ui(Vec2::new(20.0, 40.0), |ui| {
-                    narrow = fixed(ui, Key::new("add wallet")).rect.width();
-                });
-            }
+            wide = fixed(ui, Key::new("add wallet")).rect.width();
+            ui.allocate_ui(Vec2::new(20.0, 40.0), |ui| {
+                narrow = fixed(ui, Key::new("add wallet")).rect.width();
+            });
         });
         out.textures_delta.clear();
         assert!(wide > 60.0);
@@ -217,7 +249,14 @@ mod tests {
         assert_eq!(uri("3Abc"), "bitcoin:3Abc");
     }
 
-    const TXS: [(&str, f32); 6] = [("date", 140.0), ("label", 290.0), ("value", 130.0), ("EUR", 110.0), ("balance", 130.0), ("status", 100.0)];
+    const TXS: [(&str, f32); 6] = [
+        ("date", 140.0),
+        ("label", 290.0),
+        ("value", 130.0),
+        ("EUR", 110.0),
+        ("balance", 130.0),
+        ("status", 100.0),
+    ];
 
     #[test]
     fn amount_columns_keep_their_width_while_the_label_gives() {

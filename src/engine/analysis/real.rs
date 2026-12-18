@@ -16,7 +16,10 @@ fn load(text: &str) -> Real {
     let prevouts = lines
         .map(|l| {
             let (value, spk) = l.split_once(' ').unwrap();
-            TxOut { value: Amount::from_sat(value.parse().unwrap()), script_pubkey: ScriptBuf::from_hex(spk).unwrap() }
+            TxOut {
+                value: Amount::from_sat(value.parse().unwrap()),
+                script_pubkey: ScriptBuf::from_hex(spk).unwrap(),
+            }
         })
         .collect();
     Real { txid, tx, prevouts }
@@ -38,7 +41,11 @@ fn a_real_bitcoin_core_sweep_is_core_electrum_or_sparrow() {
     let w = wallets(&r);
     assert!(w.contains(&Software::BitcoinCore), "{}: {w:?}", r.txid);
     assert!(w.contains(&Software::Sparrow));
-    assert!(!w.contains(&Software::LedgerLive) && !w.contains(&Software::BlueWallet) && !w.contains(&Software::TrezorSuite));
+    assert!(
+        !w.contains(&Software::LedgerLive)
+            && !w.contains(&Software::BlueWallet)
+            && !w.contains(&Software::TrezorSuite)
+    );
 }
 
 #[test]
@@ -75,7 +82,13 @@ fn a_real_whirlpool_mix_is_a_coinjoin_and_its_fingerprint_is_not_a_wallets() {
     assert!(is_coinjoin(&r.tx, &r.prevouts), "{}", r.txid);
     assert!(!is_stonewall_shape(&r.tx));
     let own = vec![true; 5];
-    let found = review(&Subject { tx: &r.tx, prevouts: &r.prevouts, own_outputs: &own, input_labels: &[], reused_outputs: &[] });
+    let found = review(&Subject {
+        tx: &r.tx,
+        prevouts: &r.prevouts,
+        own_outputs: &own,
+        input_labels: &[],
+        reused_outputs: &[],
+    });
     assert!(found.iter().any(|f| f.severity == Severity::Good && f.text.contains("coinjoin")));
 }
 

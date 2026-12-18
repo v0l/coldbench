@@ -63,7 +63,10 @@ impl Imported {
             parts.push(format!("{} coins frozen, {} unfrozen", self.frozen, self.unfrozen));
         }
         if self.unknown > 0 {
-            parts.push(format!("{} for things this wallet has not seen (sync first?)", self.unknown));
+            parts.push(format!(
+                "{} for things this wallet has not seen (sync first?)",
+                self.unknown
+            ));
         }
         if self.other_wallet > 0 {
             parts.push(format!("{} from another account", self.other_wallet));
@@ -122,19 +125,27 @@ impl Account {
     pub fn import_labels(&mut self, text: &str) -> Imported {
         let (records, bad) = parse(text);
         let mine = origin_key(&self.origin());
-        let have_tx: std::collections::HashSet<Txid> = self.wallet.transactions().map(|t| t.tx_node.txid).collect();
+        let have_tx: std::collections::HashSet<Txid> =
+            self.wallet.transactions().map(|t| t.tx_node.txid).collect();
         let mut out = Imported { bad, ..Default::default() };
         for r in records {
             if let Some(o) = &r.origin
-                && origin_key(o).is_some() && origin_key(o) != mine {
-                    out.other_wallet += 1;
-                    continue;
-                }
+                && origin_key(o).is_some()
+                && origin_key(o) != mine
+            {
+                out.other_wallet += 1;
+                continue;
+            }
             let reference = r.reference.trim();
             let known = match r.kind.as_str() {
                 "tx" => Txid::from_str(reference).ok().is_some_and(|t| have_tx.contains(&t)),
                 "addr" => self.is_mine(reference),
-                "output" => OutPoint::from_str(reference).ok().is_some_and(|o| self.wallet.tx_graph().get_txout(o).is_some_and(|t| self.wallet.is_mine(t.script_pubkey.clone()))),
+                "output" => OutPoint::from_str(reference).ok().is_some_and(|o| {
+                    self.wallet
+                        .tx_graph()
+                        .get_txout(o)
+                        .is_some_and(|t| self.wallet.is_mine(t.script_pubkey.clone()))
+                }),
                 _ => {
                     out.skipped += 1;
                     continue;
@@ -147,7 +158,9 @@ impl Account {
             // Store addresses as the wallet prints them, so a label typed in upper case bech32
             // still finds its address.
             let key = match r.kind.as_str() {
-                "addr" => self.canonical_address(reference).unwrap_or_else(|| reference.to_string()),
+                "addr" => {
+                    self.canonical_address(reference).unwrap_or_else(|| reference.to_string())
+                }
                 _ => reference.to_lowercase(),
             };
             if let Some(label) = r.label.as_deref().map(str::trim).filter(|l| !l.is_empty()) {
@@ -167,13 +180,14 @@ impl Account {
                 out.labels += 1;
             }
             if r.kind == "output"
-                && let (Some(spendable), Ok(o)) = (r.spendable, OutPoint::from_str(&key)) {
-                    let frozen = self.wallet.is_outpoint_locked(o);
-                    if spendable == frozen {
-                        self.lock(o, !spendable);
-                        if spendable { out.unfrozen += 1 } else { out.frozen += 1 }
-                    }
+                && let (Some(spendable), Ok(o)) = (r.spendable, OutPoint::from_str(&key))
+            {
+                let frozen = self.wallet.is_outpoint_locked(o);
+                if spendable == frozen {
+                    self.lock(o, !spendable);
+                    if spendable { out.unfrozen += 1 } else { out.frozen += 1 }
                 }
+            }
         }
         out
     }
@@ -203,7 +217,13 @@ impl Account {
             lines.push(serde_json::to_string(&r).expect("a record serialises"));
         }
         for key in frozen {
-            let r = Record { kind: "output".into(), reference: key, label: None, origin: None, spendable: Some(false) };
+            let r = Record {
+                kind: "output".into(),
+                reference: key,
+                label: None,
+                origin: None,
+                spendable: Some(false),
+            };
             lines.push(serde_json::to_string(&r).expect("a record serialises"));
         }
         let mut s = lines.join("\n");
@@ -243,15 +263,22 @@ mod tests {
 
     #[test]
     fn bad_lines_are_counted_by_number() {
-        let (r, bad) = parse("\u{feff}{\"type\":\"tx\",\"ref\":\"ab\"}\n\nnot json\n{\"ref\":\"x\"}\n");
+        let (r, bad) =
+            parse("\u{feff}{\"type\":\"tx\",\"ref\":\"ab\"}\n\nnot json\n{\"ref\":\"x\"}\n");
         assert_eq!(r.len(), 1);
         assert_eq!(bad, vec![3, 4]);
     }
 
     #[test]
     fn origins_compare_however_they_are_written() {
-        assert_eq!(origin_key("wpkh([D34DB33F/84h/0h/0h])"), origin_key("wpkh([d34db33f/84'/0'/0'])"));
-        assert_ne!(origin_key("wpkh([d34db33f/84'/0'/1'])"), origin_key("wpkh([d34db33f/84'/0'/0'])"));
+        assert_eq!(
+            origin_key("wpkh([D34DB33F/84h/0h/0h])"),
+            origin_key("wpkh([d34db33f/84'/0'/0'])")
+        );
+        assert_ne!(
+            origin_key("wpkh([d34db33f/84'/0'/1'])"),
+            origin_key("wpkh([d34db33f/84'/0'/0'])")
+        );
         assert_eq!(origin_key("wpkh(xpub)"), None);
     }
 }

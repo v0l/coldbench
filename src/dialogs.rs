@@ -98,7 +98,10 @@ impl App {
             if let Some(mut n) = self.new_wallet.take() {
                 n.error = None;
                 let chosen = n.device.and_then(|i| self.devices.get(i)).cloned();
-                let op = Op::Identify { script: n.script, account: n.account.trim().parse().unwrap_or(0) };
+                let op = Op::Identify {
+                    script: n.script,
+                    account: n.account.trim().parse().unwrap_or(0),
+                };
                 self.start_device(Purpose::Import(n), chosen, op);
             }
         } else if close {
@@ -110,31 +113,42 @@ impl App {
         let Some(u) = &mut self.unlock else { return };
         let name = u.file.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
         let (mut close, mut go) = (false, false);
-        let r = egui::Modal::new(egui::Id::unique("unlock")).backdrop_color(backdrop()).show(ctx, |ui| {
-            ui.set_width(390.0);
-            modal_title(ui, &format!("unlock {name}"));
-            row(ui, "password", |ui| {
-                let resp = secret(ui, &mut u.password);
-                if !resp.has_focus() && u.error.is_none() && u.password.is_empty() {
-                    resp.request_focus();
+        let r = egui::Modal::new(egui::Id::unique("unlock")).backdrop_color(backdrop()).show(
+            ctx,
+            |ui| {
+                ui.set_width(390.0);
+                modal_title(ui, &format!("unlock {name}"));
+                row(ui, "password", |ui| {
+                    let resp = secret(ui, &mut u.password);
+                    if !resp.has_focus() && u.error.is_none() && u.password.is_empty() {
+                        resp.request_focus();
+                    }
+                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                        go = true;
+                    }
+                });
+                if let Some(e) = &u.error {
+                    ui.add_space(4.0);
+                    status(ui, false, e);
                 }
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    go = true;
-                }
-            });
-            if let Some(e) = &u.error {
-                ui.add_space(4.0);
-                status(ui, false, e);
-            }
-            footer(ui, |ui| {
-                if ui.add(Key::new("unlock").solid(READOUT).min_width(100.0).enabled(!u.password.is_empty())).clicked() {
-                    go = true;
-                }
-                if ui.add(Key::new("not now").outline(VALUE).min_width(100.0)).clicked() {
-                    close = true;
-                }
-            });
-        });
+                footer(ui, |ui| {
+                    if ui
+                        .add(
+                            Key::new("unlock")
+                                .solid(READOUT)
+                                .min_width(100.0)
+                                .enabled(!u.password.is_empty()),
+                        )
+                        .clicked()
+                    {
+                        go = true;
+                    }
+                    if ui.add(Key::new("not now").outline(VALUE).min_width(100.0)).clicked() {
+                        close = true;
+                    }
+                });
+            },
+        );
         if r.should_close() {
             close = true;
         }
@@ -241,13 +255,15 @@ impl App {
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
         if let Some(a) = answer_pin
-            && let Some(Ask::PinMatrix(tx)) = job.ask.take() {
-                let _ = tx.send(a);
-            }
+            && let Some(Ask::PinMatrix(tx)) = job.ask.take()
+        {
+            let _ = tx.send(a);
+        }
         if let Some(a) = answer_pass
-            && let Some(Ask::Passphrase(tx)) = job.ask.take() {
-                let _ = tx.send(a);
-            }
+            && let Some(Ask::Passphrase(tx)) = job.ask.take()
+        {
+            let _ = tx.send(a);
+        }
         if cancel && job.id == 0 {
             // The preview has no job behind it.
             self.device = None;
@@ -270,46 +286,69 @@ impl App {
         let mut verify = false;
         let network = self.account().map(|a| a.network()).unwrap_or(Network::Bitcoin);
         let has_wallet = self.current.is_some();
-        let r = egui::Modal::new(egui::Id::unique("message")).backdrop_color(backdrop()).show(ctx, |ui| {
-            ui.set_width(520.0);
-            modal_title(ui, "sign or verify a message");
-            let m = self.message.as_mut().expect("checked above");
-            section(ui, "message", "BIP137, what Sparrow and Electrum use", |ui| {
-                row(ui, "address", |ui| {
-                    field(ui, &mut m.address, "an address of this wallet to sign");
+        let r = egui::Modal::new(egui::Id::unique("message")).backdrop_color(backdrop()).show(
+            ctx,
+            |ui| {
+                ui.set_width(520.0);
+                modal_title(ui, "sign or verify a message");
+                let m = self.message.as_mut().expect("checked above");
+                section(ui, "message", "BIP137, what Sparrow and Electrum use", |ui| {
+                    row(ui, "address", |ui| {
+                        field(ui, &mut m.address, "an address of this wallet to sign");
+                    });
+                    row(ui, "message", |ui| {
+                        prose(ui, &mut m.message, "the exact text, every character counts", 4);
+                    });
+                    row(ui, "signature", |ui| {
+                        prose(ui, &mut m.signature, "base64", 3);
+                    });
                 });
-                row(ui, "message", |ui| {
-                    prose(ui, &mut m.message, "the exact text, every character counts", 4);
+                if let Some((ok, text)) = &m.result {
+                    status(ui, *ok, text);
+                }
+                footer(ui, |ui| {
+                    if ui.add(Key::new("close").outline(VALUE).min_width(90.0)).clicked() {
+                        close = true;
+                    }
+                    if ui
+                        .add(
+                            Key::new("verify")
+                                .outline(READOUT)
+                                .min_width(90.0)
+                                .enabled(!m.signature.trim().is_empty()),
+                        )
+                        .clicked()
+                    {
+                        verify = true;
+                    }
+                    if ui
+                        .add(
+                            Key::new("sign on device")
+                                .solid(READOUT)
+                                .min_width(120.0)
+                                .enabled(has_wallet && !m.message.is_empty()),
+                        )
+                        .clicked()
+                    {
+                        sign = true;
+                    }
                 });
-                row(ui, "signature", |ui| {
-                    prose(ui, &mut m.signature, "base64", 3);
-                });
-            });
-            if let Some((ok, text)) = &m.result {
-                status(ui, *ok, text);
-            }
-            footer(ui, |ui| {
-                if ui.add(Key::new("close").outline(VALUE).min_width(90.0)).clicked() {
-                    close = true;
-                }
-                if ui.add(Key::new("verify").outline(READOUT).min_width(90.0).enabled(!m.signature.trim().is_empty())).clicked() {
-                    verify = true;
-                }
-                if ui.add(Key::new("sign on device").solid(READOUT).min_width(120.0).enabled(has_wallet && !m.message.is_empty())).clicked() {
-                    sign = true;
-                }
-            });
-        });
+            },
+        );
         if r.should_close() {
             close = true;
         }
         if verify {
             let m = self.message.as_mut().expect("open");
-            m.result = Some(match crate::engine::verify_message(&m.address, &m.message, &m.signature, network) {
-                Ok(true) => (true, "the signature is good for this address".into()),
-                Ok(false) => (false, "the signature does not match this address and message".into()),
-                Err(e) => (false, e),
-            });
+            m.result = Some(
+                match crate::engine::verify_message(&m.address, &m.message, &m.signature, network) {
+                    Ok(true) => (true, "the signature is good for this address".into()),
+                    Ok(false) => {
+                        (false, "the signature does not match this address and message".into())
+                    }
+                    Err(e) => (false, e),
+                },
+            );
         }
         if sign {
             let m = self.message.as_ref().expect("open");
@@ -320,7 +359,11 @@ impl App {
                 Some((keychain, index)) => {
                     let path: DerivationPath = a.full_path(keychain, index);
                     let script = a.meta.script;
-                    self.start_device(Purpose::Message, None, Op::Message { script, path, address, text });
+                    self.start_device(
+                        Purpose::Message,
+                        None,
+                        Op::Message { script, path, address, text },
+                    );
                 }
                 None => {
                     let m = self.message.as_mut().expect("open");
@@ -385,14 +428,24 @@ impl App {
                 Ok(b) => self.import_labels(&b),
                 Err(e) => self.say(false, format!("{}: {e}", p.display())),
             },
-            (Picked::Folder(dir), Browse::ExportLabels) | (Picked::File(dir), Browse::ExportLabels) => {
-                let dir = if dir.is_dir() { dir } else { dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(home) };
+            (Picked::Folder(dir), Browse::ExportLabels)
+            | (Picked::File(dir), Browse::ExportLabels) => {
+                let dir = if dir.is_dir() {
+                    dir
+                } else {
+                    dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(home)
+                };
                 self.export_labels(&dir);
             }
             (Picked::Folder(dir), Browse::SavePsbt) | (Picked::File(dir), Browse::SavePsbt) => {
-                let dir = if dir.is_dir() { dir } else { dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(home) };
+                let dir = if dir.is_dir() {
+                    dir
+                } else {
+                    dir.parent().map(|p| p.to_path_buf()).unwrap_or_else(home)
+                };
                 if let Some(r) = &self.review {
-                    let name = format!("{}.psbt", &r.psbt.unsigned_tx.compute_txid().to_string()[..12]);
+                    let name =
+                        format!("{}.psbt", &r.psbt.unsigned_tx.compute_txid().to_string()[..12]);
                     let path = dir.join(name);
                     match std::fs::write(&path, r.psbt.serialize()) {
                         Ok(()) => self.say(true, format!("saved {}", path.display())),

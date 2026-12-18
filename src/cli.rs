@@ -1,14 +1,14 @@
-use std::path::{Path, PathBuf};
-use std::process::ExitCode;
-use bdk_wallet::bitcoin::Network;
-use bdk_wallet::KeychainKind;
 use crate::engine::Account;
 use crate::logging;
 use crate::net::Pool;
 use crate::redact;
 use crate::store;
 use crate::work;
+use bdk_wallet::KeychainKind;
+use bdk_wallet::bitcoin::Network;
 use hww::{Found, Kind, Notice, Prompt};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 
 const HELP: &str = "\
 coldbench, a Bitcoin wallet for hardware signers
@@ -83,7 +83,8 @@ pub fn run(argv: &[String]) -> ExitCode {
     };
     let settings = store::Store::open(&dir).settings().clone();
     let log = logging::init(&dir, settings.log_level.as_deref().and_then(logging::parse_level));
-    let (cmd, words) = rest.split_first().map(|(c, t)| (c.as_str(), tail(t))).unwrap_or(("", Vec::new()));
+    let (cmd, words) =
+        rest.split_first().map(|(c, t)| (c.as_str(), tail(t))).unwrap_or(("", Vec::new()));
     let r = match cmd {
         "" => {
             eprintln!("coldbench: say what to do, `coldbench help` lists the commands");
@@ -113,7 +114,10 @@ pub fn run(argv: &[String]) -> ExitCode {
         Err(e) => {
             tracing::error!(job = cmd, why = %redact::text(&e), "the command failed");
             if json {
-                println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "error": e })).unwrap());
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({ "error": e })).unwrap()
+                );
             } else {
                 eprintln!("{e}");
             }
@@ -165,7 +169,10 @@ pub fn wants(argv: &[String]) -> Option<i32> {
     Some(code(run(argv)))
 }
 
-const COMMANDS: [&str; 11] = ["status", "check", "devices", "fees", "address", "sync", "sign", "config", "log", "burst", "keep"];
+const COMMANDS: [&str; 11] = [
+    "status", "check", "devices", "fees", "address", "sync", "sign", "config", "log", "burst",
+    "keep",
+];
 
 fn parse_level(s: &str) -> Option<tracing_subscriber::filter::LevelFilter> {
     logging::parse_level(s)
@@ -185,7 +192,10 @@ fn names(accounts: &[Account]) -> String {
 fn load(dir: &Path) -> Result<Vec<Account>, String> {
     let d = wallets_dir(dir);
     let Ok(entries) = std::fs::read_dir(&d) else { return Ok(Vec::new()) };
-    let mut paths: Vec<PathBuf> = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
     paths.sort();
     let mut out = Vec::new();
     for p in paths {
@@ -195,19 +205,30 @@ fn load(dir: &Path) -> Result<Vec<Account>, String> {
         }
         match Account::load(&p) {
             Ok(a) => out.push(a),
-            Err(e) => tracing::warn!(path = %p.display(), why = %redact::text(&e), "a wallet file could not be read"),
+            Err(e) => {
+                tracing::warn!(path = %p.display(), why = %redact::text(&e), "a wallet file could not be read")
+            }
         }
     }
     out.sort_by_key(|a| a.meta.created);
     Ok(out)
 }
 
-fn pick<'a>(accounts: &'a [Account], name: Option<&str>, dir: &Path) -> Result<&'a Account, String> {
+fn pick<'a>(
+    accounts: &'a [Account],
+    name: Option<&str>,
+    dir: &Path,
+) -> Result<&'a Account, String> {
     match name {
-        None => accounts.first().ok_or_else(|| format!("no wallet in {}", wallets_dir(dir).display())),
+        None => {
+            accounts.first().ok_or_else(|| format!("no wallet in {}", wallets_dir(dir).display()))
+        }
         Some(n) => accounts
             .iter()
-            .find(|a| a.meta.name.eq_ignore_ascii_case(n) || a.file().file_name().is_some_and(|f| f.to_string_lossy().contains(n)))
+            .find(|a| {
+                a.meta.name.eq_ignore_ascii_case(n)
+                    || a.file().file_name().is_some_and(|f| f.to_string_lossy().contains(n))
+            })
             .ok_or_else(|| format!("no wallet called {n}, these are: {}", names(accounts))),
     }
 }
@@ -224,9 +245,17 @@ fn status(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     let accounts = load(dir)?;
     let name = arg(args, 0);
     let mut rows = Vec::new();
-    for a in accounts.iter().filter(|a| name.is_none() || a.meta.name.eq_ignore_ascii_case(name.unwrap())) {
+    for a in accounts
+        .iter()
+        .filter(|a| name.is_none() || a.meta.name.eq_ignore_ascii_case(name.unwrap()))
+    {
         let b = a.balance();
-        let key = a.meta.xpub.parse::<bdk_wallet::bitcoin::bip32::Xpub>().map_err(|e| format!("{}: {e}", a.file().display())).map(|x| redact::xpub(&x))?;
+        let key = a
+            .meta
+            .xpub
+            .parse::<bdk_wallet::bitcoin::bip32::Xpub>()
+            .map_err(|e| format!("{}: {e}", a.file().display()))
+            .map(|x| redact::xpub(&x))?;
         rows.push(serde_json::json!({
             "name": a.meta.name,
             "file": a.file().display().to_string(),
@@ -252,7 +281,13 @@ fn status(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
         }));
     }
     if json {
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "wallets": rows, "count": rows.len() })).unwrap());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &serde_json::json!({ "wallets": rows, "count": rows.len() })
+            )
+            .unwrap()
+        );
         return Ok(());
     }
     if rows.is_empty() {
@@ -294,7 +329,16 @@ fn check(dir: &Path, args: &[String], json: bool, log: Option<&Path>) -> Result<
     let files = logging::log_files(dir);
     let tail: Vec<String> = match files.last() {
         Some(f) => std::fs::read_to_string(f)
-            .map(|t| t.lines().rev().take(10).collect::<Vec<_>>().into_iter().rev().map(String::from).collect())
+            .map(|t| {
+                t.lines()
+                    .rev()
+                    .take(10)
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .map(String::from)
+                    .collect()
+            })
             .unwrap_or_default(),
         None => Vec::new(),
     };
@@ -343,7 +387,11 @@ fn check(dir: &Path, args: &[String], json: bool, log: Option<&Path>) -> Result<
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {
         println!("folder {}", out["dir"]);
-        println!("log {} at {}", out["log"]["file"].as_str().unwrap_or("nowhere yet"), out["log"]["level"]);
+        println!(
+            "log {} at {}",
+            out["log"]["file"].as_str().unwrap_or("nowhere yet"),
+            out["log"]["level"]
+        );
         for l in tail {
             println!("  {l}");
         }
@@ -353,7 +401,10 @@ fn check(dir: &Path, args: &[String], json: bool, log: Option<&Path>) -> Result<
         }
         println!("{} wallet(s), {} of them encrypted", accounts.len(), locked.len());
         for b in out["balances"].as_array().unwrap() {
-            println!("  {}  {} sats confirmed, {} pending", b["name"], b["confirmed"], b["pending"]);
+            println!(
+                "  {}  {} sats confirmed, {} pending",
+                b["name"], b["confirmed"], b["pending"]
+            );
         }
         match &devices {
             Some((f, ms)) => println!("{} device(s) in {ms} ms", f.len()),
@@ -371,7 +422,10 @@ fn devices(json: bool) -> Result<(), String> {
     let t = std::time::Instant::now();
     let found = hww::enumerate();
     if json {
-        let rows: Vec<serde_json::Value> = found.iter().map(|f| serde_json::json!({ "kind": f.kind.label(), "name": f.name, "id": f.id })).collect();
+        let rows: Vec<serde_json::Value> = found
+            .iter()
+            .map(|f| serde_json::json!({ "kind": f.kind.label(), "name": f.name, "id": f.id }))
+            .collect();
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({ "devices": rows, "count": rows.len(), "took_ms": t.elapsed().as_millis() })).unwrap()
@@ -383,14 +437,20 @@ fn devices(json: bool) -> Result<(), String> {
         println!("  {}  {}  {}", f.kind.label(), f.name, f.id);
     }
     if found.is_empty() {
-        println!("nothing plugged in, or no permission: on Linux install packaging/linux/60-coldbench.rules");
+        println!(
+            "nothing plugged in, or no permission: on Linux install packaging/linux/60-coldbench.rules"
+        );
     }
     Ok(())
 }
 
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
     crate::work::use_ring();
-    tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().map_err(|e| e.to_string())
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 fn fees(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
@@ -401,7 +461,13 @@ fn fees(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     let count = servers.len();
     let t = logging::Took::new("fees");
     let rt = runtime()?;
-    let pool = rt.block_on(Pool::connect(servers, network, b"fees", 4, work::load_pins(Some(&dir.join("pins.json")))))?;
+    let pool = rt.block_on(Pool::connect(
+        servers,
+        network,
+        b"fees",
+        4,
+        work::load_pins(Some(&dir.join("pins.json"))),
+    ))?;
     match rt.block_on(pool.fees()) {
         Ok(f) => {
             t.done(format!("{} sat/vB for the next block", f.fast));
@@ -415,7 +481,10 @@ fn fees(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
                     .unwrap()
                 );
             } else {
-                println!("next block {} sat/vB, within 3 {}, within 6 {}, minimum {}", f.fast, f.medium, f.slow, f.minimum);
+                println!(
+                    "next block {} sat/vB, within 3 {}, within 6 {}, minimum {}",
+                    f.fast, f.medium, f.slow, f.minimum
+                );
             }
             Ok(())
         }
@@ -431,7 +500,9 @@ fn address(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     let name = arg(args, 0).ok_or("which wallet? `coldbench status` lists them")?;
     let fresh = flag(args, "--new");
     let found = accounts.iter().position(|a| a.meta.name.eq_ignore_ascii_case(name));
-    let Some(i) = found else { return Err(format!("no wallet called {name}, these are: {}", names(&accounts))) };
+    let Some(i) = found else {
+        return Err(format!("no wallet called {name}, these are: {}", names(&accounts)));
+    };
     let a = &mut accounts[i];
     let t = logging::Took::new("address");
     let row = if fresh { a.another() } else { a.receive() };
@@ -459,20 +530,35 @@ fn address(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
 fn sync(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     let mut accounts = load(dir)?;
     let name = arg(args, 0).ok_or("which wallet? `coldbench status` lists them")?;
-    let found = accounts.iter().position(|a| a.meta.name.eq_ignore_ascii_case(name) || a.file().file_name().is_some_and(|f| f.to_string_lossy().contains(name)));
-    let Some(i) = found else { return Err(format!("no wallet called {name}, these are: {}", names(&accounts))) };
+    let found = accounts.iter().position(|a| {
+        a.meta.name.eq_ignore_ascii_case(name)
+            || a.file().file_name().is_some_and(|f| f.to_string_lossy().contains(name))
+    });
+    let Some(i) = found else {
+        return Err(format!("no wallet called {name}, these are: {}", names(&accounts)));
+    };
     let a = &mut accounts[i];
     let network = a.meta.network;
     let servers = a.meta.servers();
     let count = servers.len();
     let salt = a.meta.salt.as_bytes().to_vec();
-    let limit: usize = args.windows(2).find(|w| w[0] == "--limit").and_then(|w| w[1].parse().ok()).unwrap_or(a.meta.parallel);
+    let limit: usize = args
+        .windows(2)
+        .find(|w| w[0] == "--limit")
+        .and_then(|w| w[1].parse().ok())
+        .unwrap_or(a.meta.parallel);
     let parallel = limit.clamp(1, a.meta.parallel.max(1));
     let (known, anchored, floor) = a.known();
     let request = a.scan_request();
     let t = logging::Took::new("sync");
     let rt = runtime()?;
-    let pool = rt.block_on(Pool::connect(servers, network, &salt, parallel, work::load_pins(Some(&dir.join("pins.json")))))?;
+    let pool = rt.block_on(Pool::connect(
+        servers,
+        network,
+        &salt,
+        parallel,
+        work::load_pins(Some(&dir.join("pins.json"))),
+    ))?;
     let seen = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counter = seen.clone();
     let r = rt.block_on(pool.scan(request, crate::engine::GAP, known, anchored, floor, |n| {
@@ -491,7 +577,12 @@ fn sync(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
         t.failed(&e);
         return Err(e);
     }
-    t.done(format!("{} addresses, {} with a proof, {} operators", report.addresses, report.verified, report.spread.len()));
+    t.done(format!(
+        "{} addresses, {} with a proof, {} operators",
+        report.addresses,
+        report.verified,
+        report.spread.len()
+    ));
     if json {
         println!(
             "{}",
@@ -511,7 +602,10 @@ fn sync(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
             .unwrap()
         );
     } else {
-        println!("{} addresses checked, {} confirmed with a proof", report.addresses, report.verified);
+        println!(
+            "{} addresses checked, {} confirmed with a proof",
+            report.addresses, report.verified
+        );
         for (op, n) in &report.spread {
             println!("  {op}: {n}");
         }
@@ -527,10 +621,11 @@ fn sign(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     let file = arg(args, 0).ok_or("which .psbt file?")?;
     let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
     let psbt = crate::app::parse_psbt(&bytes)?;
-    let wallet: Option<hww::Kind> = args
-        .windows(2)
-        .find(|w| w[0] == "--wallet")
-        .and_then(|w| load(dir).ok().and_then(|a| a.into_iter().find(|a| a.meta.name.eq_ignore_ascii_case(&w[1])).map(|a| a.meta.kind)));
+    let wallet: Option<hww::Kind> = args.windows(2).find(|w| w[0] == "--wallet").and_then(|w| {
+        load(dir).ok().and_then(|a| {
+            a.into_iter().find(|a| a.meta.name.eq_ignore_ascii_case(&w[1])).map(|a| a.meta.kind)
+        })
+    });
     let network = wallet.map(|_| Network::Bitcoin).unwrap_or(Network::Bitcoin);
     let kind = wallet.unwrap_or(Kind::Jade);
     let found: Vec<Found> = hww::enumerate_fresh().into_iter().filter(|f| f.kind == kind).collect();
@@ -558,11 +653,23 @@ fn sign(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     };
     std::fs::write(&out, signed.serialize()).map_err(|e| format!("{out}: {e}"))?;
     let info = dev.info();
-    let who = redact::device(info.kind.label(), &info.model, &info.firmware, &info.fingerprint.to_string(), info.label.as_deref());
+    let who = redact::device(
+        info.kind.label(),
+        &info.model,
+        &info.firmware,
+        &info.fingerprint.to_string(),
+        info.label.as_deref(),
+    );
     let what = redact::psbt(&signed);
     t.done(format!("{who}, {what}, written to {out}"));
     if json {
-        println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "file": out, "device": who, "signed": what })).unwrap());
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &serde_json::json!({ "file": out, "device": who, "signed": what })
+            )
+            .unwrap()
+        );
     } else {
         println!("{who} signed it, written to {out}");
     }
@@ -571,7 +678,8 @@ fn sign(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
 
 fn config(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
     let mut s = store::Store::open(dir);
-    let what: Vec<&str> = args.iter().take(3).filter(|a| !a.starts_with('-')).map(String::as_str).collect();
+    let what: Vec<&str> =
+        args.iter().take(3).filter(|a| !a.starts_with('-')).map(String::as_str).collect();
     match what.first().copied().unwrap_or("get") {
         "get" => match what.get(1) {
             None => {
@@ -596,7 +704,10 @@ fn config(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
             }
         },
         "set" => {
-            let (k, v) = (what.get(1).copied().ok_or("which setting?")?, what.get(2).copied().ok_or("a value, as JSON")?);
+            let (k, v) = (
+                what.get(1).copied().ok_or("which setting?")?,
+                what.get(2).copied().ok_or("a value, as JSON")?,
+            );
             let value = if v.starts_with('"') || v.parse::<serde_json::Value>().is_ok() {
                 v.to_string()
             } else {
@@ -629,7 +740,8 @@ fn config(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
 }
 
 fn log_cmd(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
-    let what: Vec<&str> = args.iter().take(2).filter(|a| !a.starts_with('-')).map(String::as_str).collect();
+    let what: Vec<&str> =
+        args.iter().take(2).filter(|a| !a.starts_with('-')).map(String::as_str).collect();
     match what.first().copied().unwrap_or("path") {
         "path" => {
             let p = logging::log_file(dir);
@@ -655,8 +767,11 @@ fn log_cmd(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
         "tail" => {
             let n: usize = what.get(1).and_then(|s| s.parse().ok()).unwrap_or(40);
             let files = logging::log_files(dir);
-            let Some(last) = files.last() else { return Err(format!("no log yet in {}", logging::log_dir(dir).display())) };
-            let text = std::fs::read_to_string(last).map_err(|e| format!("{}: {e}", last.display()))?;
+            let Some(last) = files.last() else {
+                return Err(format!("no log yet in {}", logging::log_dir(dir).display()));
+            };
+            let text =
+                std::fs::read_to_string(last).map_err(|e| format!("{}: {e}", last.display()))?;
             let lines: Vec<&str> = text.lines().collect();
             let from = lines.len().saturating_sub(n);
             if json {
@@ -675,7 +790,9 @@ fn log_cmd(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
             }
             let mut text = String::new();
             for f in &files {
-                text.push_str(&std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?);
+                text.push_str(
+                    &std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?,
+                );
             }
             match what.get(1) {
                 Some(out) if !out.starts_with('-') => {
@@ -701,13 +818,21 @@ fn log_cmd(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
                     );
                 } else {
                     println!("running at {}", logging::level());
-                    println!("store says {}", from_store.as_deref().unwrap_or("(nothing, so info)"));
-                    println!("env says {}", std::env::var("COLD_BENCH_LOG").unwrap_or_else(|_| "(nothing)".into()));
+                    println!(
+                        "store says {}",
+                        from_store.as_deref().unwrap_or("(nothing, so info)")
+                    );
+                    println!(
+                        "env says {}",
+                        std::env::var("COLD_BENCH_LOG").unwrap_or_else(|_| "(nothing)".into())
+                    );
                 }
                 Ok(())
             }
             Some(l) => {
-                let level = parse_level(l).ok_or_else(|| format!("{l} is not a level, one of: error, warn, info, debug, trace"))?;
+                let level = parse_level(l).ok_or_else(|| {
+                    format!("{l} is not a level, one of: error, warn, info, debug, trace")
+                })?;
                 logging::set_level(level);
                 store::Store::open(dir).set("log_level", &format!("\"{l}\""))?;
                 println!("the log runs at {l} from now on, and the next run starts at it");
@@ -735,10 +860,18 @@ fn burst(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
                     .unwrap()
                 );
             } else {
-                println!("{} rolls at {}", logging::log_file(dir).display(), logging::roll_at_bytes(dir));
+                println!(
+                    "{} rolls at {}",
+                    logging::log_file(dir).display(),
+                    logging::roll_at_bytes(dir)
+                );
                 match measured {
-                    Some(n) => println!("measured burst {n}, biggest file now {}", logging::measure(dir)),
-                    None => println!("nothing measured yet, run `coldbench burst BYTES` with the biggest a burst ever got"),
+                    Some(n) => {
+                        println!("measured burst {n}, biggest file now {}", logging::measure(dir))
+                    }
+                    None => println!(
+                        "nothing measured yet, run `coldbench burst BYTES` with the biggest a burst ever got"
+                    ),
                 }
             }
             Ok(())
@@ -746,7 +879,10 @@ fn burst(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
         Some(n) => {
             let bytes: u64 = n.parse().map_err(|_| format!("{n} is not a number of bytes"))?;
             logging::remember(dir, bytes).map_err(|e| e.to_string())?;
-            println!("the burst is remembered as {bytes}, rolls at {}", logging::roll_at_bytes(dir));
+            println!(
+                "the burst is remembered as {bytes}, rolls at {}",
+                logging::roll_at_bytes(dir)
+            );
             println!("biggest file now {}", logging::measure(dir));
             Ok(())
         }
@@ -767,7 +903,12 @@ fn keep(dir: &Path, args: &[String], json: bool) -> Result<(), String> {
                     .unwrap()
                 );
             } else {
-                println!("{} file(s) kept, {} now in {}", s.settings().log_keep, logging::log_files(dir).len(), logging::log_dir(dir).display());
+                println!(
+                    "{} file(s) kept, {} now in {}",
+                    s.settings().log_keep,
+                    logging::log_files(dir).len(),
+                    logging::log_dir(dir).display()
+                );
             }
             Ok(())
         }

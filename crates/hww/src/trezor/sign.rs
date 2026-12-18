@@ -44,7 +44,9 @@ pub fn ack(req: &TxRequest, psbt: &Psbt, network: Network) -> Result<TxAck> {
             None => tx.outputs.push(output(psbt, index, network)?),
         },
         other => {
-            return Err(Error::Unsupported(format!("the Trezor asked for {other:?}, which is not handled")));
+            return Err(Error::Unsupported(format!(
+                "the Trezor asked for {other:?}, which is not handled"
+            )));
         }
     }
     let mut ack = TxAck::new();
@@ -98,12 +100,15 @@ fn purpose(path: &DerivationPath) -> Option<u32> {
 }
 
 fn input(psbt: &Psbt, index: usize) -> Result<TxInputType> {
-    let txin = psbt.unsigned_tx.input.get(index).ok_or_else(|| bad("an input index out of range"))?;
+    let txin =
+        psbt.unsigned_tx.input.get(index).ok_or_else(|| bad("an input index out of range"))?;
     let pin = &psbt.inputs[index];
     let utxo = pin
         .witness_utxo
         .clone()
-        .or_else(|| pin.non_witness_utxo.as_ref()?.output.get(txin.previous_output.vout as usize).cloned())
+        .or_else(|| {
+            pin.non_witness_utxo.as_ref()?.output.get(txin.previous_output.vout as usize).cloned()
+        })
         .ok_or_else(|| Error::Psbt(format!("input {index} does not say what it spends")))?;
     let mut x = TxInputType::new();
     x.set_prev_hash(rev(txin.previous_output.txid.to_byte_array()));
@@ -111,7 +116,8 @@ fn input(psbt: &Psbt, index: usize) -> Result<TxInputType> {
     x.set_sequence(txin.sequence.to_consensus_u32());
     x.set_amount(utxo.value.to_sat());
     let spk = &utxo.script_pubkey;
-    let path = (pin.bip32_derivation.len() == 1).then(|| pin.bip32_derivation.values().next().unwrap().1.clone());
+    let path = (pin.bip32_derivation.len() == 1)
+        .then(|| pin.bip32_derivation.values().next().unwrap().1.clone());
     let kind = match (&path, path.as_ref().and_then(purpose)) {
         (Some(_), _) if spk.is_p2wpkh() => InputScriptType::SPENDWITNESS,
         (Some(_), _) if spk.is_p2pkh() => InputScriptType::SPENDADDRESS,
@@ -136,13 +142,18 @@ fn input(psbt: &Psbt, index: usize) -> Result<TxInputType> {
 }
 
 fn output(psbt: &Psbt, index: usize, network: Network) -> Result<TxOutputType> {
-    let o = psbt.unsigned_tx.output.get(index).ok_or_else(|| bad("an output index out of range"))?;
+    let o =
+        psbt.unsigned_tx.output.get(index).ok_or_else(|| bad("an output index out of range"))?;
     let pout = &psbt.outputs[index];
     let mut x = TxOutputType::new();
     x.set_amount(o.value.to_sat());
     if o.script_pubkey.is_op_return() {
         x.set_script_type(OutputScriptType::PAYTOOPRETURN);
-        let data = o.script_pubkey.instructions().nth(1).and_then(|i| i.ok()?.push_bytes().map(|b| b.as_bytes().to_vec()));
+        let data = o
+            .script_pubkey
+            .instructions()
+            .nth(1)
+            .and_then(|i| i.ok()?.push_bytes().map(|b| b.as_bytes().to_vec()));
         x.set_op_return_data(data.unwrap_or_default());
         return Ok(x);
     }
@@ -165,8 +176,9 @@ fn output(psbt: &Psbt, index: usize, network: Network) -> Result<TxOutputType> {
             x.set_script_type(t);
         }
         None => {
-            let a = Address::from_script(&o.script_pubkey, network)
-                .map_err(|_| Error::Unsupported(format!("output {index} pays a script with no address")))?;
+            let a = Address::from_script(&o.script_pubkey, network).map_err(|_| {
+                Error::Unsupported(format!("output {index} pays a script with no address"))
+            })?;
             x.set_address(a.to_string());
             x.set_script_type(OutputScriptType::PAYTOADDRESS);
         }

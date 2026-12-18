@@ -60,7 +60,9 @@ fn scan(fresh: bool) -> Vec<Found> {
     let Ok(ports) = serialport::available_ports() else { return Vec::new() };
     let present: Vec<String> = ports
         .iter()
-        .filter(|p| matches!(&p.port_type, SerialPortType::UsbPort(u) if IDS.contains(&(u.vid, u.pid))))
+        .filter(
+            |p| matches!(&p.port_type, SerialPortType::UsbPort(u) if IDS.contains(&(u.vid, u.pid))),
+        )
         .map(|p| p.port_name.clone())
         .collect();
     let patience = if fresh { QUICK } else { PROBE };
@@ -102,7 +104,9 @@ fn jade_ports(
 fn probe(port: &str, patience: Duration) -> Option<bool> {
     let mut link = Link::connect(port).ok()?;
     match link.rpc(&Silent, "get_version_info", nonblocking(), Some(patience)) {
-        Ok(v) => Some(text_of(get(&v, "BOARD_TYPE")).unwrap_or_default().to_uppercase().contains("JADE")),
+        Ok(v) => {
+            Some(text_of(get(&v, "BOARD_TYPE")).unwrap_or_default().to_uppercase().contains("JADE"))
+        }
         Err(Error::Protocol(_)) => Some(false),
         Err(Error::Io(m)) if m.contains("did not answer") => Some(false),
         Err(_) => None,
@@ -183,8 +187,8 @@ impl Jade {
         prompt.notify(Notice::Working);
 
         let params = map([("network", text(name)), ("path", path_value(&[0x8000_0000]))]);
-        let fingerprint = xpub_of(&link.rpc(prompt, "get_xpub", Some(params), Some(QUICK))?)?
-            .parent_fingerprint;
+        let fingerprint =
+            xpub_of(&link.rpc(prompt, "get_xpub", Some(params), Some(QUICK))?)?.parent_fingerprint;
 
         let info = Info {
             kind: Kind::Jade,
@@ -205,10 +209,8 @@ impl Signer for Jade {
 
     fn xpub(&mut self, path: &DerivationPath, prompt: &dyn Prompt) -> Result<Xpub> {
         prompt.notify(Notice::Working);
-        let params = map([
-            ("network", text(self.network)),
-            ("path", path_value(&child_numbers(path))),
-        ]);
+        let params =
+            map([("network", text(self.network)), ("path", path_value(&child_numbers(path)))]);
         xpub_of(&self.link.rpc(prompt, "get_xpub", Some(params), Some(QUICK))?)
     }
 
@@ -235,7 +237,8 @@ impl Signer for Jade {
     }
 
     fn sign_psbt(&mut self, psbt: Psbt, prompt: &dyn Prompt) -> Result<Psbt> {
-        prompt.notify(Notice::Confirm("review the outputs and fee on the Jade, then approve".into()));
+        prompt
+            .notify(Notice::Confirm("review the outputs and fee on the Jade, then approve".into()));
         let out = self.link.sign_psbt(prompt, self.network, psbt.serialize())?;
         prompt.notify(Notice::Working);
         Psbt::deserialize(&out).map_err(Error::from)
@@ -249,10 +252,7 @@ impl Signer for Jade {
         prompt: &dyn Prompt,
     ) -> Result<String> {
         prompt.notify(Notice::Confirm("check the message on the Jade, then approve".into()));
-        let params = map([
-            ("path", path_value(&child_numbers(path))),
-            ("message", text(message)),
-        ]);
+        let params = map([("path", path_value(&child_numbers(path))), ("message", text(message))]);
         let v = self.link.rpc(prompt, "sign_message", Some(params), None)?;
         prompt.notify(Notice::Working);
         text_of(Some(&v)).ok_or_else(|| Error::Protocol("no signature in the reply".into()))
@@ -316,11 +316,7 @@ fn to_json(v: &Value) -> serde_json::Value {
         Value::Bool(b) => J::Bool(*b),
         Value::Integer(i) => {
             let n: i128 = (*i).into();
-            if let Ok(n) = i64::try_from(n) {
-                J::from(n)
-            } else {
-                J::from(n as f64)
-            }
+            if let Ok(n) = i64::try_from(n) { J::from(n) } else { J::from(n as f64) }
         }
         Value::Float(f) => J::from(*f),
         Value::Text(s) => J::String(s.clone()),
@@ -394,13 +390,14 @@ impl Read for Reader<'_> {
 
 impl Link {
     fn connect(path: &str) -> Result<Link> {
-        let mut port = serialport::new(path, BAUD).timeout(POLL).open().map_err(|e| match e.kind {
-            serialport::ErrorKind::NoDevice => Error::NotFound,
-            serialport::ErrorKind::Io(std::io::ErrorKind::PermissionDenied) => {
-                Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
-            }
-            _ => Error::Busy(format!("{path}: {}", e.description)),
-        })?;
+        let mut port =
+            serialport::new(path, BAUD).timeout(POLL).open().map_err(|e| match e.kind {
+                serialport::ErrorKind::NoDevice => Error::NotFound,
+                serialport::ErrorKind::Io(std::io::ErrorKind::PermissionDenied) => {
+                    Error::from(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                }
+                _ => Error::Busy(format!("{path}: {}", e.description)),
+            })?;
         // DTR and RTS wired to the ESP32's reset and boot pins reboot it, so leave both low.
         let _ = port.write_data_terminal_ready(false);
         let _ = port.write_request_to_send(false);
@@ -561,7 +558,11 @@ fn result_of(reply: &Value) -> Result<&Value> {
         let code = get(e, "code").and_then(|c| c.as_integer()).map(i128::from).unwrap_or(0) as i64;
         let message = text_of(get(e, "message")).unwrap_or_default();
         return Err(match code {
-            USER_CANCELLED => Error::Declined(if message.is_empty() { "cancelled on the Jade".into() } else { message }),
+            USER_CANCELLED => Error::Declined(if message.is_empty() {
+                "cancelled on the Jade".into()
+            } else {
+                message
+            }),
             HW_LOCKED => Error::Locked("unlock the Jade first".into()),
             NETWORK_MISMATCH => Error::Network(message),
             BAD_PARAMETERS => Error::Psbt(message),
@@ -606,9 +607,15 @@ mod tests {
         let ports = vec!["/dev/ttyUSB0".to_string()];
         let mut seen = Vec::new();
         assert!(jade_ports(&ports, &mut seen, false, |_| Some(false)).is_empty());
-        assert!(jade_ports(&ports, &mut seen, false, |_| Some(true)).is_empty(), "timer scans do not re-ask");
+        assert!(
+            jade_ports(&ports, &mut seen, false, |_| Some(true)).is_empty(),
+            "timer scans do not re-ask"
+        );
         assert_eq!(jade_ports(&ports, &mut seen, true, |_| Some(true)), ports);
-        assert_eq!(jade_ports(&ports, &mut seen, false, |_| panic!("asked a known Jade again")), ports);
+        assert_eq!(
+            jade_ports(&ports, &mut seen, false, |_| panic!("asked a known Jade again")),
+            ports
+        );
     }
 
     #[test]
@@ -636,9 +643,15 @@ mod tests {
 
     #[test]
     fn errors_map_to_words() {
-        let reply = map([("id", text("1")), ("error", map([("code", Value::from(-32000)), ("message", text("User declined"))]))]);
+        let reply = map([
+            ("id", text("1")),
+            ("error", map([("code", Value::from(-32000)), ("message", text("User declined"))])),
+        ]);
         assert!(matches!(result_of(&reply), Err(Error::Declined(m)) if m == "User declined"));
-        let reply = map([("id", text("1")), ("error", map([("code", Value::from(-32002)), ("message", text("locked"))]))]);
+        let reply = map([
+            ("id", text("1")),
+            ("error", map([("code", Value::from(-32002)), ("message", text("locked"))])),
+        ]);
         assert!(matches!(result_of(&reply), Err(Error::Locked(_))));
     }
 
@@ -650,7 +663,14 @@ mod tests {
 
     #[test]
     fn cbor_request_is_what_the_jade_expects() {
-        let r = request("1", "get_xpub", Some(map([("network", text("mainnet")), ("path", path_value(&[0x8000_0054, 0x8000_0000]))])));
+        let r = request(
+            "1",
+            "get_xpub",
+            Some(map([
+                ("network", text("mainnet")),
+                ("path", path_value(&[0x8000_0054, 0x8000_0000])),
+            ])),
+        );
         let mut bytes = Vec::new();
         ciborium::into_writer(&r, &mut bytes).unwrap();
         let back: Value = ciborium::from_reader(&bytes[..]).unwrap();

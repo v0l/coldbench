@@ -53,7 +53,10 @@ pub(crate) fn fund(a: &mut Account, address: &str, sats: u64, seen: u64) -> Txid
         version: transaction::Version::TWO,
         lock_time: absolute::LockTime::ZERO,
         input: vec![TxIn {
-            previous_output: OutPoint::new(Txid::from_raw_hash(bitcoin::hashes::Hash::hash(&seen.to_le_bytes())), 0),
+            previous_output: OutPoint::new(
+                Txid::from_raw_hash(bitcoin::hashes::Hash::hash(&seen.to_le_bytes())),
+                0,
+            ),
             script_sig: ScriptBuf::new(),
             sequence: Sequence::MAX,
             witness: Witness::new(),
@@ -164,8 +167,12 @@ fn a_payment_is_built_signed_and_finalised() {
     let hash = bitcoin::sighash::SighashCache::new(&tx)
         .p2wpkh_signature_hash(0, &spent.script_pubkey, spent.value, sig.sighash_type)
         .unwrap();
-    secp.verify_ecdsa(&bitcoin::secp256k1::Message::from_digest(*hash.as_ref()), &sig.signature, &key.inner)
-        .expect("signature verifies");
+    secp.verify_ecdsa(
+        &bitcoin::secp256k1::Message::from_digest(*hash.as_ref()),
+        &sig.signature,
+        &key.inner,
+    )
+    .expect("signature verifies");
     assert_eq!(ScriptBuf::new_p2wpkh(&key.wpubkey_hash().unwrap()), spent.script_pubkey);
 }
 
@@ -177,7 +184,13 @@ fn sending_the_lot_leaves_no_change() {
     fund(&mut a, &mine, 80_000, 100);
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
     let built = a
-        .build(&SendPlan { recipients: vec![(to, 0)], max: true, sat_per_vb: 2.0, rbf: true, ..Default::default() })
+        .build(&SendPlan {
+            recipients: vec![(to, 0)],
+            max: true,
+            sat_per_vb: 2.0,
+            rbf: true,
+            ..Default::default()
+        })
         .unwrap();
     assert_eq!(built.outputs.len(), 1);
     assert_eq!(built.outputs[0].value + built.fee, 80_000);
@@ -195,7 +208,12 @@ fn frozen_coins_are_left_alone() {
     a.lock(big, true);
     assert!(a.utxos().iter().find(|u| u.outpoint == big).unwrap().frozen);
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
-    let plan = SendPlan { recipients: vec![(to, 50_000)], sat_per_vb: 2.0, rbf: true, ..Default::default() };
+    let plan = SendPlan {
+        recipients: vec![(to, 50_000)],
+        sat_per_vb: 2.0,
+        rbf: true,
+        ..Default::default()
+    };
     let err = a.build(&plan).unwrap_err();
     assert!(err.contains("not enough funds"), "{err}");
     a.lock(big, false);
@@ -207,11 +225,22 @@ fn bad_input_is_explained_not_panicked_on() {
     let dir = tmp("bad");
     let mut a = account(Script::Native, Network::Bitcoin, &dir);
     assert!(a.parse_address("nonsense").unwrap_err().contains("not a bitcoin address"));
-    assert!(a.parse_address("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx").unwrap_err().contains("another network"));
+    assert!(
+        a.parse_address("tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx")
+            .unwrap_err()
+            .contains("another network")
+    );
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
-    let plan = SendPlan { recipients: vec![(to.clone(), 1_000)], sat_per_vb: 1.0, rbf: true, ..Default::default() };
+    let plan = SendPlan {
+        recipients: vec![(to.clone(), 1_000)],
+        sat_per_vb: 1.0,
+        rbf: true,
+        ..Default::default()
+    };
     assert!(a.build(&plan).unwrap_err().contains("not enough funds"));
-    assert!(a.build(&SendPlan { sat_per_vb: 0.0, ..plan.clone() }).unwrap_err().contains("fee rate"));
+    assert!(
+        a.build(&SendPlan { sat_per_vb: 0.0, ..plan.clone() }).unwrap_err().contains("fee rate")
+    );
     assert!(a.build(&SendPlan::default()).is_err());
 }
 
@@ -222,7 +251,12 @@ fn a_signature_for_another_transaction_is_refused() {
     let mine = a.receive().address;
     fund(&mut a, &mine, 100_000, 100);
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
-    let plan = |v| SendPlan { recipients: vec![(to.clone(), v)], sat_per_vb: 3.0, rbf: true, ..Default::default() };
+    let plan = |v| SendPlan {
+        recipients: vec![(to.clone(), v)],
+        sat_per_vb: 3.0,
+        rbf: true,
+        ..Default::default()
+    };
     let one = a.build(&plan(10_000)).unwrap();
     let two = a.build(&plan(20_000)).unwrap();
     let mut p = one.psbt.clone();
@@ -234,9 +268,13 @@ fn message_signatures_verify() {
     // Signed with the first BIP44 key of the test seed.
     let secp = Secp256k1::new();
     let m = master(Network::Bitcoin);
-    let sk = m.derive_priv(&secp, &"m/44'/0'/0'/0/0".parse::<DerivationPath>().unwrap()).unwrap().private_key;
+    let sk = m
+        .derive_priv(&secp, &"m/44'/0'/0'/0/0".parse::<DerivationPath>().unwrap())
+        .unwrap()
+        .private_key;
     let hash = bitcoin::sign_message::signed_msg_hash("hello");
-    let sig = secp.sign_ecdsa_recoverable(&bitcoin::secp256k1::Message::from_digest(*hash.as_ref()), &sk);
+    let sig =
+        secp.sign_ecdsa_recoverable(&bitcoin::secp256k1::Message::from_digest(*hash.as_ref()), &sk);
     let (id, compact) = sig.serialize_compact();
     let mut raw = vec![31 + id.to_i32() as u8];
     raw.extend_from_slice(&compact);
@@ -255,7 +293,15 @@ fn a_spend_in_the_same_block_follows_what_it_spends() {
     let mine = a.receive().address;
     let parent = fund(&mut a, &mine, 50_000, 100);
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
-    let built = a.build(&SendPlan { recipients: vec![(to, 0)], max: true, sat_per_vb: 2.0, rbf: true, ..Default::default() }).unwrap();
+    let built = a
+        .build(&SendPlan {
+            recipients: vec![(to, 0)],
+            max: true,
+            sat_per_vb: 2.0,
+            rbf: true,
+            ..Default::default()
+        })
+        .unwrap();
     let mut psbt = built.psbt.clone();
     psbt.sign(&master(Network::Bitcoin), &Secp256k1::new()).unwrap();
     let tx = a.finalize(&psbt).unwrap();
@@ -264,7 +310,11 @@ fn a_spend_in_the_same_block_follows_what_it_spends() {
     let rows = a.txs();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[1].txid, parent, "oldest is the receive");
-    assert!(rows.iter().all(|r| r.balance >= 0), "{:?}", rows.iter().map(|r| r.balance).collect::<Vec<_>>());
+    assert!(
+        rows.iter().all(|r| r.balance >= 0),
+        "{:?}",
+        rows.iter().map(|r| r.balance).collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -274,7 +324,8 @@ fn an_old_file_gets_a_salt_that_stays() {
     let file = a.file().to_path_buf();
     drop(a);
     // Make it look like a file from before the salt.
-    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    let mut v: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     v["meta"].as_object_mut().unwrap().remove("salt");
     std::fs::write(&file, v.to_string()).unwrap();
     let first = Account::load(&file).unwrap().meta.salt;
@@ -297,11 +348,21 @@ fn stonewall_wallet(name: &str) -> Account {
 fn a_stonewall_looks_like_two_people_paying_the_same() {
     let mut a = stonewall_wallet("stonewall");
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
-    let plan = SendPlan { recipients: vec![(to.clone(), 30_000)], sat_per_vb: 3.0, rbf: true, stonewall: true, ..Default::default() };
+    let plan = SendPlan {
+        recipients: vec![(to.clone(), 30_000)],
+        sat_per_vb: 3.0,
+        rbf: true,
+        stonewall: true,
+        ..Default::default()
+    };
     let built = a.build(&plan).unwrap();
     assert!(built.stonewall, "{:?}", built.note);
     assert_eq!(built.outputs.len(), 4);
-    assert_eq!(built.outputs.iter().filter(|o| o.value == 30_000).count(), 2, "payment and decoy match");
+    assert_eq!(
+        built.outputs.iter().filter(|o| o.value == 30_000).count(),
+        2,
+        "payment and decoy match"
+    );
     assert_eq!(built.outputs.iter().filter(|o| o.decoy).count(), 1);
     assert!(built.outputs.iter().filter(|o| !o.change).all(|o| o.address == to.to_string()));
     let ins: u64 = built.inputs.iter().map(|i| i.value).sum();
@@ -321,7 +382,13 @@ fn a_stonewall_that_cannot_be_made_falls_back_and_says_why() {
     let mut a = stonewall_wallet("stonewall-fallback");
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
     // 100k: no two separate halves of the 163k held reach it.
-    let plan = SendPlan { recipients: vec![(to, 100_000)], sat_per_vb: 3.0, rbf: true, stonewall: true, ..Default::default() };
+    let plan = SendPlan {
+        recipients: vec![(to, 100_000)],
+        sat_per_vb: 3.0,
+        rbf: true,
+        stonewall: true,
+        ..Default::default()
+    };
     let built = a.build(&plan).unwrap();
     assert!(!built.stonewall);
     assert!(built.note.as_deref().unwrap_or("").contains("not a Stonewall"), "{:?}", built.note);
@@ -361,7 +428,12 @@ garbage
     assert!(bad.is_empty());
     assert_eq!(records.len(), 3);
     assert!(records.iter().any(|r| r.kind == "output" && r.spendable == Some(false)));
-    assert!(records.iter().filter(|r| r.kind == "tx").all(|r| r.origin.as_deref() == Some("wpkh([73c5da0a/84'/0'/0'])")));
+    assert!(
+        records
+            .iter()
+            .filter(|r| r.kind == "tx")
+            .all(|r| r.origin.as_deref() == Some("wpkh([73c5da0a/84'/0'/0'])"))
+    );
 
     let dir2 = tmp("labels-2");
     let mut b = account(Script::Native, Network::Bitcoin, &dir2);
@@ -434,7 +506,10 @@ fn at_height(a: &mut Account, height: u32) {
     use bdk_wallet::chain::{BlockId, CheckPoint};
     let genesis = genesis_block(a.meta.network).block_hash();
     let tip = CheckPoint::new(BlockId { height: 0, hash: genesis })
-        .push(BlockId { height, hash: bitcoin::BlockHash::from_raw_hash(bitcoin::hashes::Hash::hash(&[9])) })
+        .push(BlockId {
+            height,
+            hash: bitcoin::BlockHash::from_raw_hash(bitcoin::hashes::Hash::hash(&[9])),
+        })
         .unwrap();
     a.wallet.apply_update(bdk_wallet::Update { chain: Some(tip), ..Default::default() }).unwrap();
 }
@@ -453,16 +528,25 @@ fn a_built_payment_fingerprints_as_core_and_sparrow() {
     let mut bip69_runs = 0;
     for _ in 0..20 {
         let built = a
-            .build(&SendPlan { recipients: vec![(to.clone(), 90_123)], sat_per_vb: 5.0, rbf: true, ..Default::default() })
+            .build(&SendPlan {
+                recipients: vec![(to.clone(), 90_123)],
+                sat_per_vb: 5.0,
+                rbf: true,
+                ..Default::default()
+            })
             .unwrap();
         let tx = &built.psbt.unsigned_tx;
         assert_eq!(tx.version, transaction::Version::TWO);
         let lock = tx.lock_time.to_consensus_u32();
         assert!((849_900..=850_000).contains(&lock), "locktime {lock}");
         assert!(tx.input.iter().all(|i| i.sequence == Sequence::ENABLE_RBF_NO_LOCKTIME));
-        let prevouts: Vec<TxOut> = built.psbt.inputs.iter().map(|i| i.witness_utxo.clone().unwrap()).collect();
+        let prevouts: Vec<TxOut> =
+            built.psbt.inputs.iter().map(|i| i.witness_utxo.clone().unwrap()).collect();
         let f = fingerprint(tx, &prevouts).unwrap();
-        assert!(f.wallets.contains(&Software::BitcoinCore) && f.wallets.contains(&Software::Sparrow), "{f:?}");
+        assert!(
+            f.wallets.contains(&Software::BitcoinCore) && f.wallets.contains(&Software::Sparrow),
+            "{f:?}"
+        );
         assert!(!f.wallets.contains(&Software::LedgerLive));
         let (i, o) = follows_bip69(tx);
         if i && o {
@@ -497,8 +581,17 @@ fn a_send_that_merges_differently_labelled_coins_raises_the_cluster_warning() {
     a.set_label(&t2.to_string(), "salary");
     let to = a.parse_address("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq").unwrap();
     let built = a
-        .build(&SendPlan { recipients: vec![(to, 90_123)], sat_per_vb: 3.0, rbf: true, ..Default::default() })
+        .build(&SendPlan {
+            recipients: vec![(to, 90_123)],
+            sat_per_vb: 3.0,
+            rbf: true,
+            ..Default::default()
+        })
         .unwrap();
     assert_eq!(built.inputs.len(), 2);
-    assert!(built.findings.iter().any(|f| f.text.contains("exchange") && f.text.contains("salary")), "{:?}", built.findings);
+    assert!(
+        built.findings.iter().any(|f| f.text.contains("exchange") && f.text.contains("salary")),
+        "{:?}",
+        built.findings
+    );
 }

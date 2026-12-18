@@ -5,8 +5,8 @@ use crate::app::{App, Browse, FeePick, Purpose, Recipient, Review, SendForm, Tab
 use crate::engine::analysis::Severity;
 use crate::engine::{Account, SendPlan, network_name};
 use crate::units::{self, Unit};
-use crate::{flow, widgets};
 use crate::work::Op;
+use crate::{flow, widgets};
 use bdk_wallet::KeychainKind;
 use bdk_wallet::bitcoin::Network;
 use egui::Ui;
@@ -156,81 +156,117 @@ impl App {
         });
     }
 
-    fn tx_detail(&mut self, ui: &mut Ui, t: &crate::engine::TxRow, network: Network, inputs: &[(String, Option<u64>, bool)], outputs: &[(String, u64, bool)]) {
+    fn tx_detail(
+        &mut self,
+        ui: &mut Ui,
+        t: &crate::engine::TxRow,
+        network: Network,
+        inputs: &[(String, Option<u64>, bool)],
+        outputs: &[(String, u64, bool)],
+    ) {
         let (unit, txid) = (self.unit, t.txid.to_string());
         let app = self;
         section(ui, "transaction", &units::short(&txid, 12), |ui| {
-                reading(ui, "txid", txid.clone());
-                let at = match (t.height, t.time) {
-                    (Some(h), Some(tm)) => format!("block {h}, {}, {} confirmations", units::when(tm), t.confirmations),
-                    (None, Some(tm)) => format!("in the mempool since {}", units::when(tm)),
-                    _ => "unconfirmed".into(),
-                };
-                reading(ui, "status", at);
-                reading(ui, "amount", app.with_worth(unit.with_unit(t.delta), t.delta));
-                if let Some(f) = t.fee {
-                    let vb = t.tx.vsize() as f64;
-                    reading(ui, "fee", format!("{} ({:.1} sat/vB)", app.with_worth(unit.with_unit(f as i64), f as i64), f as f64 / vb.max(1.0)));
+            reading(ui, "txid", txid.clone());
+            let at = match (t.height, t.time) {
+                (Some(h), Some(tm)) => {
+                    format!("block {h}, {}, {} confirmations", units::when(tm), t.confirmations)
                 }
-                // Every input's value is needed to draw it to scale; a coin of someone else's that
-                // the wallet never saw leaves a gap, so then only the list is shown.
-                if inputs.iter().all(|(_, v, _)| v.is_some()) {
-                    let ins: Vec<(u64, String, bool)> = inputs.iter().map(|(a, v, m)| (v.unwrap_or(0), units::short(a, 8), *m)).collect();
-                    let outs: Vec<(u64, String, flow::Kind)> = outputs
-                        .iter()
-                        .map(|(a, v, m)| {
-                            // Ours on a payment out is change; on a payment in it is what we got.
-                            let k = match (*m, t.delta < 0) {
-                                (true, true) => flow::Kind::Change,
-                                (true, false) => flow::Kind::Ours,
-                                (false, _) => flow::Kind::Pay,
-                            };
-                            (*v, units::short(a, 8), k)
-                        })
-                        .collect();
-                    let (i, o) = flow::ends_of(&ins, &outs, t.fee);
-                    let h = (i.len().max(o.len()) as f32 * 36.0 + 50.0).clamp(150.0, 260.0);
-                    flow::flow(ui, &i, &o, h, &|v| unit.format(v as i64));
-                    flow::key(ui, &[&i, &o]);
-                } else {
-                    for (addr, value, mine) in outputs {
-                        let tag = if *mine { "  ours" } else { "" };
-                        reading(ui, "output", format!("{} {}{tag}", app.with_worth(unit.with_unit(*value as i64), *value as i64), addr));
-                    }
+                (None, Some(tm)) => format!("in the mempool since {}", units::when(tm)),
+                _ => "unconfirmed".into(),
+            };
+            reading(ui, "status", at);
+            reading(ui, "amount", app.with_worth(unit.with_unit(t.delta), t.delta));
+            if let Some(f) = t.fee {
+                let vb = t.tx.vsize() as f64;
+                reading(
+                    ui,
+                    "fee",
+                    format!(
+                        "{} ({:.1} sat/vB)",
+                        app.with_worth(unit.with_unit(f as i64), f as i64),
+                        f as f64 / vb.max(1.0)
+                    ),
+                );
+            }
+            // Every input's value is needed to draw it to scale; a coin of someone else's that
+            // the wallet never saw leaves a gap, so then only the list is shown.
+            if inputs.iter().all(|(_, v, _)| v.is_some()) {
+                let ins: Vec<(u64, String, bool)> = inputs
+                    .iter()
+                    .map(|(a, v, m)| (v.unwrap_or(0), units::short(a, 8), *m))
+                    .collect();
+                let outs: Vec<(u64, String, flow::Kind)> = outputs
+                    .iter()
+                    .map(|(a, v, m)| {
+                        // Ours on a payment out is change; on a payment in it is what we got.
+                        let k = match (*m, t.delta < 0) {
+                            (true, true) => flow::Kind::Change,
+                            (true, false) => flow::Kind::Ours,
+                            (false, _) => flow::Kind::Pay,
+                        };
+                        (*v, units::short(a, 8), k)
+                    })
+                    .collect();
+                let (i, o) = flow::ends_of(&ins, &outs, t.fee);
+                let h = (i.len().max(o.len()) as f32 * 36.0 + 50.0).clamp(150.0, 260.0);
+                flow::flow(ui, &i, &o, h, &|v| unit.format(v as i64));
+                flow::key(ui, &[&i, &o]);
+            } else {
+                for (addr, value, mine) in outputs {
+                    let tag = if *mine { "  ours" } else { "" };
+                    reading(
+                        ui,
+                        "output",
+                        format!(
+                            "{} {}{tag}",
+                            app.with_worth(unit.with_unit(*value as i64), *value as i64),
+                            addr
+                        ),
+                    );
                 }
-                app.label_box(ui, &txid);
-                widgets::wrapping(ui, 8.0, |ui| {
-                    if ui.add(Key::new("copy txid").outline(VALUE)).clicked() {
-                        ui.ctx().copy_text(txid.clone());
+            }
+            app.label_box(ui, &txid);
+            widgets::wrapping(ui, 8.0, |ui| {
+                if ui.add(Key::new("copy txid").outline(VALUE)).clicked() {
+                    ui.ctx().copy_text(txid.clone());
+                }
+                if ui.add(Key::new("view in explorer").outline(VALUE)).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(explorer(network, &txid)));
+                }
+                if Account::can_bump(t) {
+                    let bump = Key::new("bump fee").solid(READOUT);
+                    let need = 80.0 + 70.0 + bump.width(ui) + 3.0 * ui.spacing().item_spacing.x;
+                    if ui.available_size_before_wrap().x < need {
+                        ui.end_row();
                     }
-                    if ui.add(Key::new("view in explorer").outline(VALUE)).clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(explorer(network, &txid)));
-                    }
-                    if Account::can_bump(t) {
-                        let bump = Key::new("bump fee").solid(READOUT);
-                        let need = 80.0 + 70.0 + bump.width(ui) + 3.0 * ui.spacing().item_spacing.x;
-                        if ui.available_size_before_wrap().x < need {
-                            ui.end_row();
-                        }
-                        ui.horizontal(|ui| {
-                            Line::new().legend("new rate").show(ui);
-                            ui.allocate_ui(egui::vec2(70.0, KEY_H), |ui| {
-                                field(ui, &mut app.bump_rate, "sat/vB");
-                            });
-                            if ui.add(bump).on_hover_text("replace it with one that pays a higher fee").clicked() {
-                                app.bump(t.txid);
-                            }
+                    ui.horizontal(|ui| {
+                        Line::new().legend("new rate").show(ui);
+                        ui.allocate_ui(egui::vec2(70.0, KEY_H), |ui| {
+                            field(ui, &mut app.bump_rate, "sat/vB");
                         });
-                    }
-                });
+                        if ui
+                            .add(bump)
+                            .on_hover_text("replace it with one that pays a higher fee")
+                            .clicked()
+                        {
+                            app.bump(t.txid);
+                        }
+                    });
+                }
             });
+        });
     }
 
     /// Lock the wallet file with a password, change it, or take it off.
     fn encryption_section(&mut self, ui: &mut Ui, i: usize) {
         let on = self.accounts[i].encrypted();
         let mut apply: Option<Option<String>> = None;
-        let sub = if on { "this wallet's file is encrypted with a password" } else { "lock the wallet file with a password" };
+        let sub = if on {
+            "this wallet's file is encrypted with a password"
+        } else {
+            "lock the wallet file with a password"
+        };
         section(ui, "encryption", sub, |ui| {
             let pw = &mut self.pw;
             if on {
@@ -258,11 +294,23 @@ impl App {
                         apply = Some(Some(pw.new.clone()));
                     }
                 }
-                if on && ui.add(Key::new("remove encryption").outline(WARN).enabled(!pw.current.is_empty())).clicked() {
+                if on
+                    && ui
+                        .add(
+                            Key::new("remove encryption")
+                                .outline(WARN)
+                                .enabled(!pw.current.is_empty()),
+                        )
+                        .clicked()
+                {
                     apply = Some(None);
                 }
             });
-            note(ui, "Only the file on this computer is protected. A forgotten password cannot be recovered, the wallet would be added again from the device.", LEGEND);
+            note(
+                ui,
+                "Only the file on this computer is protected. A forgotten password cannot be recovered, the wallet would be added again from the device.",
+                LEGEND,
+            );
         });
         let Some(new) = apply else { return };
         if self.accounts[i].encrypted() && !self.accounts[i].password_is(&self.pw.current) {
@@ -272,7 +320,10 @@ impl App {
         match self.accounts[i].set_password(new.as_deref()) {
             Ok(()) => {
                 self.pw = crate::app::PasswordEdit::default();
-                self.say(true, if new.is_some() { "wallet encrypted" } else { "encryption removed" });
+                self.say(
+                    true,
+                    if new.is_some() { "wallet encrypted" } else { "encryption removed" },
+                );
             }
             Err(e) => self.pw.error = Some(e),
         }
@@ -285,7 +336,13 @@ impl App {
         let Some(a) = self.account_mut() else { return };
         match a.bump(txid, rate) {
             Ok(built) => {
-                self.review = Some(Review { psbt: built.psbt.clone(), built, tx: None, error: None, replaces: Some(txid) });
+                self.review = Some(Review {
+                    psbt: built.psbt.clone(),
+                    built,
+                    tx: None,
+                    error: None,
+                    replaces: Some(txid),
+                });
                 self.tab = Tab::Send;
             }
             Err(e) => self.say(false, e),
@@ -318,7 +375,9 @@ impl App {
             let value = if max {
                 0
             } else {
-                self.unit.parse(&r.amount).ok_or_else(|| format!("{which}type an amount in {}", self.unit.label()))?
+                self.unit
+                    .parse(&r.amount)
+                    .ok_or_else(|| format!("{which}type an amount in {}", self.unit.label()))?
             };
             recipients.push((addr, value));
         }
@@ -335,14 +394,27 @@ impl App {
     }
 
     pub fn demo_stonewall(&mut self) {
-        self.send.recipients = vec![Recipient { address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into(), amount: "0.004".into(), ..Default::default() }];
+        self.send.recipients = vec![Recipient {
+            address: "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq".into(),
+            amount: "0.004".into(),
+            ..Default::default()
+        }];
         self.send.fee = FeePick::Custom;
         self.send.custom = "2".into();
         self.send.stonewall = true;
         self.send.label = "demo".into();
         self.tab = Tab::Send;
-        match self.plan().and_then(|p| self.account_mut().ok_or("no wallet".to_string())?.build(&p)) {
-            Ok(built) => self.review = Some(Review { psbt: built.psbt.clone(), built, tx: None, error: None, replaces: None }),
+        match self.plan().and_then(|p| self.account_mut().ok_or("no wallet".to_string())?.build(&p))
+        {
+            Ok(built) => {
+                self.review = Some(Review {
+                    psbt: built.psbt.clone(),
+                    built,
+                    tx: None,
+                    error: None,
+                    replaces: None,
+                })
+            }
             Err(e) => self.say(false, e),
         }
     }
@@ -353,7 +425,8 @@ impl App {
         }
         let unit = self.unit;
         let price = self.price();
-        let balance = self.views.as_ref().map(|v| v.balance.confirmed + v.balance.pending).unwrap_or(0);
+        let balance =
+            self.views.as_ref().map(|v| v.balance.confirmed + v.balance.pending).unwrap_or(0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.set_max_width(760.0);
             let n = self.send.recipients.len();
@@ -633,7 +706,9 @@ impl App {
     pub fn receive_tab(&mut self, ui: &mut Ui) {
         let Some(i) = self.current else { return };
         let still = self.shown_receive.as_ref().is_some_and(|r| {
-            self.views.as_ref().is_some_and(|v| v.receive.iter().any(|x| x.address == r.address && x.received == 0))
+            self.views.as_ref().is_some_and(|v| {
+                v.receive.iter().any(|x| x.address == r.address && x.received == 0)
+            })
         });
         if !still {
             self.shown_receive = Some(self.accounts[i].receive());
@@ -642,7 +717,8 @@ impl App {
         let a = &self.accounts[i];
         let network = a.network();
         let script = a.meta.script;
-        let path: bdk_wallet::bitcoin::bip32::DerivationPath = a.full_path(KeychainKind::External, addr.index);
+        let path: bdk_wallet::bitcoin::bip32::DerivationPath =
+            a.full_path(KeychainKind::External, addr.index);
         ui.horizontal_top(|ui| {
             egui::Frame::NONE.show(ui, |ui| widgets::qr(ui, &widgets::uri(&addr.address), 260.0));
             ui.add_space(16.0);
@@ -685,72 +761,138 @@ impl App {
             segments(
                 ui,
                 &mut chain,
-                &[(KeychainKind::External, "receive", Some(v.receive.len())), (KeychainKind::Internal, "change", Some(v.change.len()))],
+                &[
+                    (KeychainKind::External, "receive", Some(v.receive.len())),
+                    (KeychainKind::Internal, "change", Some(v.change.len())),
+                ],
             );
             app.addr_chain = chain;
             ui.add_space(4.0);
             let rows = if chain == KeychainKind::External { &v.receive } else { &v.change };
             let selected = app.selected_addr.clone();
-            let has_detail = selected.as_ref().is_some_and(|s| rows.iter().any(|r| &r.address == s));
+            let has_detail =
+                selected.as_ref().is_some_and(|s| rows.iter().any(|r| &r.address == s));
             let room = detail_room(ui.available_height(), has_detail);
             let price = app.price();
-            let fiat_of = |sats: i64| price.as_ref().map(|(p, c)| units::fiat(sats, *p, c)).unwrap_or_default();
+            let fiat_of = |sats: i64| {
+                price.as_ref().map(|(p, c)| units::fiat(sats, *p, c)).unwrap_or_default()
+            };
             let k = usize::from(price.is_some());
-            let mut cols = vec![("path", 120.0), ("address", 380.0), ("label", 220.0), ("balance", 130.0)];
+            let mut cols =
+                vec![("path", 120.0), ("address", 380.0), ("label", 220.0), ("balance", 130.0)];
             if let Some((_, c)) = &price {
                 let fiats: Vec<String> = rows.iter().map(|a| fiat_of(a.balance as i64)).collect();
-                cols.push((c.as_str(), widgets::column_for(ui, fiats.iter().map(String::as_str), 110.0)));
+                cols.push((
+                    c.as_str(),
+                    widgets::column_for(ui, fiats.iter().map(String::as_str), 110.0),
+                ));
             }
             cols.push(("used", 60.0));
-            let picked = widgets::rows(ui, "addrs", &cols, widgets::Give { flex: &[1, 2], spare: &[4 + k, 0], height: room }, rows.len(), &|i| selected.as_deref() == Some(&rows[i].address), |i, p, r, at| {
-                let a = &rows[i];
-                at.put(p, r, 0, &format!("m/{}", a.path), LEGEND);
-                at.put(p, r, 1, &a.address, VALUE);
-                at.put(p, r, 2, &a.label, VALUE);
-                at.put(p, r, 3, &unit.format(a.balance as i64), if a.balance > 0 { TRACE } else { LEGEND });
-                if k == 1 {
-                    at.put(p, r, 4, &fiat_of(a.balance as i64), if a.balance > 0 { TRACE } else { LEGEND });
-                }
-                at.put(p, r, 4 + k, &a.received.to_string(), if a.received > 0 { VALUE } else { LEGEND });
-            });
+            let picked = widgets::rows(
+                ui,
+                "addrs",
+                &cols,
+                widgets::Give { flex: &[1, 2], spare: &[4 + k, 0], height: room },
+                rows.len(),
+                &|i| selected.as_deref() == Some(&rows[i].address),
+                |i, p, r, at| {
+                    let a = &rows[i];
+                    at.put(p, r, 0, &format!("m/{}", a.path), LEGEND);
+                    at.put(p, r, 1, &a.address, VALUE);
+                    at.put(p, r, 2, &a.label, VALUE);
+                    at.put(
+                        p,
+                        r,
+                        3,
+                        &unit.format(a.balance as i64),
+                        if a.balance > 0 { TRACE } else { LEGEND },
+                    );
+                    if k == 1 {
+                        at.put(
+                            p,
+                            r,
+                            4,
+                            &fiat_of(a.balance as i64),
+                            if a.balance > 0 { TRACE } else { LEGEND },
+                        );
+                    }
+                    at.put(
+                        p,
+                        r,
+                        4 + k,
+                        &a.received.to_string(),
+                        if a.received > 0 { VALUE } else { LEGEND },
+                    );
+                },
+            );
             if let Some(i) = picked {
                 app.selected_addr = Some(rows[i].address.clone());
             }
-            let Some(a) = app.selected_addr.as_ref().and_then(|s| rows.iter().find(|r| &r.address == s)).cloned() else { return };
+            let Some(a) = app
+                .selected_addr
+                .as_ref()
+                .and_then(|s| rows.iter().find(|r| &r.address == s))
+                .cloned()
+            else {
+                return;
+            };
             let Some(acc) = app.account() else { return };
             let script = acc.meta.script;
             let path = acc.full_path(a.keychain, a.index);
             let w = ui.available_width();
-            egui::ScrollArea::vertical().id_salt("addr detail").auto_shrink([false, false]).show(ui, |ui| {
-                ui.set_max_width(w);
-                app.addr_detail(ui, &a, script, path);
-            });
+            egui::ScrollArea::vertical().id_salt("addr detail").auto_shrink([false, false]).show(
+                ui,
+                |ui| {
+                    ui.set_max_width(w);
+                    app.addr_detail(ui, &a, script, path);
+                },
+            );
         });
     }
 
-    fn addr_detail(&mut self, ui: &mut Ui, a: &crate::engine::AddrRow, script: hww::Script, path: bdk_wallet::bitcoin::bip32::DerivationPath) {
+    fn addr_detail(
+        &mut self,
+        ui: &mut Ui,
+        a: &crate::engine::AddrRow,
+        script: hww::Script,
+        path: bdk_wallet::bitcoin::bip32::DerivationPath,
+    ) {
         let unit = self.unit;
         let app = self;
         section(ui, "address", &format!("m/{}", a.path), |ui| {
-                reading(ui, "address", a.address.clone());
-                reading(ui, "balance", app.with_worth(unit.with_unit(a.balance as i64), a.balance as i64));
-                reading(ui, "paid", format!("{} times", a.received));
-                if a.received > 0 {
-                    note(ui, "Already paid. Giving it out again links those payments together.", WARN);
+            reading(ui, "address", a.address.clone());
+            reading(
+                ui,
+                "balance",
+                app.with_worth(unit.with_unit(a.balance as i64), a.balance as i64),
+            );
+            reading(ui, "paid", format!("{} times", a.received));
+            if a.received > 0 {
+                note(ui, "Already paid. Giving it out again links those payments together.", WARN);
+            }
+            app.label_box(ui, &a.address);
+            ui.horizontal(|ui| {
+                if ui.add(Key::new("copy").outline(VALUE)).clicked() {
+                    ui.ctx().copy_text(a.address.clone());
                 }
-                app.label_box(ui, &a.address);
-                ui.horizontal(|ui| {
-                    if ui.add(Key::new("copy").outline(VALUE)).clicked() {
-                        ui.ctx().copy_text(a.address.clone());
-                    }
-                    if ui.add(Key::new("show on device").outline(READOUT).enabled(app.device.is_none())).clicked() {
-                        app.start_device(Purpose::Show { address: a.address.clone() }, None, Op::Show { script, path: path.clone() });
-                    }
-                    if ui.add(Key::new("sign a message").outline(VALUE)).clicked() {
-                        app.message = Some(crate::app::MessageTool { address: a.address.clone(), ..Default::default() });
-                    }
-                });
+                if ui
+                    .add(Key::new("show on device").outline(READOUT).enabled(app.device.is_none()))
+                    .clicked()
+                {
+                    app.start_device(
+                        Purpose::Show { address: a.address.clone() },
+                        None,
+                        Op::Show { script, path: path.clone() },
+                    );
+                }
+                if ui.add(Key::new("sign a message").outline(VALUE)).clicked() {
+                    app.message = Some(crate::app::MessageTool {
+                        address: a.address.clone(),
+                        ..Default::default()
+                    });
+                }
             });
+        });
     }
 
     // ---- utxos ----

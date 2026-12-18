@@ -126,11 +126,7 @@ pub fn enumerate_fresh() -> Vec<Found> {
 
 /// Open `device`, unlock it if it needs it (telling `prompt` when the person must act) and read its
 /// identity. Fails with [`Error::Declined`] if `prompt.cancelled()` turns true while waiting.
-pub fn open(
-    device: &Found,
-    network: Network,
-    prompt: &dyn Prompt,
-) -> Result<Box<dyn Signer>> {
+pub fn open(device: &Found, network: Network, prompt: &dyn Prompt) -> Result<Box<dyn Signer>> {
     match device.kind {
         Kind::Jade => Ok(Box::new(jade::Jade::open(&device.id, network, prompt)?)),
         Kind::Coldcard => Ok(Box::new(coldcard::Cc::open(&device.id, network, prompt)?)),

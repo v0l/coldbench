@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::sync::{oneshot, Mutex as AsyncMutex};
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 const TIMEOUT: Duration = Duration::from_secs(25);
 
@@ -28,7 +28,8 @@ type Waiting = Arc<Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>>;
 
 pub struct Electrum {
     url: String,
-    writer: AsyncMutex<tokio::io::WriteHalf<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>>,
+    writer:
+        AsyncMutex<tokio::io::WriteHalf<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>>,
     waiting: Waiting,
     next: Mutex<u64>,
 }
@@ -38,24 +39,29 @@ impl Electrum {
         let fail = |why: String| NetError::Down(format!("{url}: {why}"));
         let (host, _) = url.rsplit_once(':').ok_or_else(|| fail("no port".into()))?;
         let verifier = Arc::new(Pinning::new(url.to_string(), pins));
-        let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|e| fail(e.to_string()))?
-            .dangerous()
-            .with_custom_certificate_verifier(verifier.clone())
-            .with_no_client_auth();
+        let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| fail(e.to_string()))?
+        .dangerous()
+        .with_custom_certificate_verifier(verifier.clone())
+        .with_no_client_auth();
         let name = ServerName::try_from(host.to_string()).map_err(|e| fail(e.to_string()))?;
         let tcp = tokio::time::timeout(TIMEOUT, tokio::net::TcpStream::connect(url))
             .await
             .map_err(|_| fail("did not answer in time".into()))?
             .map_err(|e| fail(e.to_string()))?;
-        let tls = tokio::time::timeout(TIMEOUT, tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, tcp))
-            .await
-            .map_err(|_| fail("TLS did not finish in time".into()))?
-            .map_err(|e| match verifier.refused() {
-                Some(why) => NetError::Untrusted(format!("{url}: {why}")),
-                None => fail(format!("TLS failed: {e}")),
-            })?;
+        let tls = tokio::time::timeout(
+            TIMEOUT,
+            tokio_rustls::TlsConnector::from(Arc::new(config)).connect(name, tcp),
+        )
+        .await
+        .map_err(|_| fail("TLS did not finish in time".into()))?
+        .map_err(|e| match verifier.refused() {
+            Some(why) => NetError::Untrusted(format!("{url}: {why}")),
+            None => fail(format!("TLS failed: {e}")),
+        })?;
         let (read, write) = tokio::io::split(tls);
         let waiting: Waiting = Arc::default();
         let w = waiting.clone();
@@ -65,9 +71,13 @@ impl Electrum {
                 let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
                 // Notifications have no id; this client does not subscribe.
                 let Some(id) = v.get("id").and_then(Value::as_u64) else { continue };
-                let Some(tx) = w.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) else { continue };
+                let Some(tx) = w.lock().unwrap_or_else(|e| e.into_inner()).remove(&id) else {
+                    continue;
+                };
                 let r = match v.get("error").filter(|e| !e.is_null()) {
-                    Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("error").to_string()),
+                    Some(e) => {
+                        Err(e.get("message").and_then(Value::as_str).unwrap_or("error").to_string())
+                    }
                     None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
                 };
                 let _ = tx.send(r);
@@ -75,7 +85,12 @@ impl Electrum {
             // Connection gone: wake everyone still waiting.
             w.lock().unwrap_or_else(|e| e.into_inner()).clear();
         });
-        let e = Electrum { url: url.to_string(), writer: AsyncMutex::new(write), waiting, next: Mutex::new(0) };
+        let e = Electrum {
+            url: url.to_string(),
+            writer: AsyncMutex::new(write),
+            waiting,
+            next: Mutex::new(0),
+        };
         e.call("server.version", json!(["coldbench", "1.4"])).await?;
         Ok(e)
     }
@@ -88,10 +103,14 @@ impl Electrum {
         };
         let (tx, rx) = oneshot::channel();
         self.waiting.lock().unwrap_or_else(|e| e.into_inner()).insert(id, tx);
-        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string() + "\n";
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+            .to_string()
+            + "\n";
         {
             let mut w = self.writer.lock().await;
-            w.write_all(line.as_bytes()).await.map_err(|e| NetError::Down(format!("{}: {e}", self.url)))?;
+            w.write_all(line.as_bytes())
+                .await
+                .map_err(|e| NetError::Down(format!("{}: {e}", self.url)))?;
         }
         match tokio::time::timeout(TIMEOUT, rx).await {
             Ok(Ok(Ok(v))) => Ok(v),
@@ -109,7 +128,11 @@ impl Electrum {
         let rows = v.as_array().ok_or_else(|| self.bad("history is not a list"))?;
         rows.iter()
             .map(|r| {
-                let txid: Txid = r.get("tx_hash").and_then(Value::as_str).and_then(|s| s.parse().ok()).ok_or_else(|| self.bad("a history row without a txid"))?;
+                let txid: Txid = r
+                    .get("tx_hash")
+                    .and_then(Value::as_str)
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| self.bad("a history row without a txid"))?;
                 let height = r.get("height").and_then(Value::as_i64).unwrap_or(0);
                 Ok(Hist { txid, height: (height > 0).then_some(height as u32) })
             })
@@ -119,23 +142,36 @@ impl Electrum {
     pub async fn tx(&self, txid: Txid) -> Result<Transaction, NetError> {
         let v = self.call("blockchain.transaction.get", json!([txid.to_string(), false])).await?;
         let hex = v.as_str().ok_or_else(|| self.bad("transaction is not hex"))?;
-        let tx: Transaction = consensus::encode::deserialize_hex(hex).map_err(|e| self.bad(&e.to_string()))?;
+        let tx: Transaction =
+            consensus::encode::deserialize_hex(hex).map_err(|e| self.bad(&e.to_string()))?;
         if tx.compute_txid() != txid {
-            return Err(NetError::Lied(format!("{}: sent a different transaction than asked for", self.url)));
+            return Err(NetError::Lied(format!(
+                "{}: sent a different transaction than asked for",
+                self.url
+            )));
         }
         Ok(tx)
     }
 
     /// The merkle branch of `txid` in the block at `height`, and its position.
     pub async fn proof(&self, txid: Txid, height: u32) -> Result<(Vec<Txid>, u32), NetError> {
-        let v = self.call("blockchain.transaction.get_merkle", json!([txid.to_string(), height])).await?;
-        let pos = v.get("pos").and_then(Value::as_u64).ok_or_else(|| self.bad("a proof without a position"))? as u32;
+        let v = self
+            .call("blockchain.transaction.get_merkle", json!([txid.to_string(), height]))
+            .await?;
+        let pos = v
+            .get("pos")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| self.bad("a proof without a position"))? as u32;
         let merkle = v
             .get("merkle")
             .and_then(Value::as_array)
             .ok_or_else(|| self.bad("a proof without a branch"))?
             .iter()
-            .map(|h| h.as_str().and_then(|s| s.parse().ok()).ok_or_else(|| self.bad("a bad hash in a proof")))
+            .map(|h| {
+                h.as_str()
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| self.bad("a bad hash in a proof"))
+            })
             .collect::<Result<_, _>>()?;
         Ok((merkle, pos))
     }
@@ -152,11 +188,16 @@ impl Electrum {
 
     pub async fn tip(&self) -> Result<u32, NetError> {
         let v = self.call("blockchain.headers.subscribe", json!([])).await?;
-        v.get("height").and_then(Value::as_u64).map(|h| h as u32).ok_or_else(|| self.bad("no tip height"))
+        v.get("height")
+            .and_then(Value::as_u64)
+            .map(|h| h as u32)
+            .ok_or_else(|| self.bad("no tip height"))
     }
 
     pub async fn broadcast(&self, tx: &Transaction) -> Result<Txid, NetError> {
-        let v = self.call("blockchain.transaction.broadcast", json!([consensus::encode::serialize_hex(tx)])).await?;
+        let v = self
+            .call("blockchain.transaction.broadcast", json!([consensus::encode::serialize_hex(tx)]))
+            .await?;
         v.as_str().and_then(|s| s.parse().ok()).ok_or_else(|| self.bad("no txid back"))
     }
 
@@ -210,7 +251,11 @@ impl ServerCertVerifier for Pinning {
         ocsp: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
-        let fp: String = sha256::Hash::hash(end.as_ref()).to_byte_array().iter().map(|b| format!("{b:02x}")).collect();
+        let fp: String = sha256::Hash::hash(end.as_ref())
+            .to_byte_array()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         let mut pins = self.pins.lock().unwrap_or_else(|e| e.into_inner());
         match pins.get(&self.url) {
             Some(p) if *p == fp => return Ok(ServerCertVerified::assertion()),
@@ -230,11 +275,21 @@ impl ServerCertVerifier for Pinning {
         Ok(ServerCertVerified::assertion())
     }
 
-    fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls12_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
         self.webpki.verify_tls12_signature(m, c, d)
     }
 
-    fn verify_tls13_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
+    fn verify_tls13_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
         self.webpki.verify_tls13_signature(m, c, d)
     }
 

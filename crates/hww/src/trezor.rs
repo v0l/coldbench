@@ -57,7 +57,9 @@ impl Tz {
         dev.init_device(None).map_err(map)?;
         let features = dev.features().cloned().ok_or(Error::NotFound)?;
         if features.bootloader_mode() {
-            return Err(Error::Unsupported("the Trezor is in bootloader mode, unplug and replug it".into()));
+            return Err(Error::Unsupported(
+                "the Trezor is in bootloader mode, unplug and replug it".into(),
+            ));
         }
         if !features.initialized() {
             return Err(Error::Uninitialised);
@@ -81,7 +83,11 @@ impl Tz {
         );
         let info = Info {
             kind: Kind::Trezor,
-            model: if features.model().is_empty() { dev.model().to_string() } else { format!("Trezor {}", features.model()) },
+            model: if features.model().is_empty() {
+                dev.model().to_string()
+            } else {
+                format!("Trezor {}", features.model())
+            },
             firmware: version,
             fingerprint: master.parent_fingerprint,
             label: Some(features.label().to_string()).filter(|l| !l.is_empty()),
@@ -109,7 +115,8 @@ impl Signer for Tz {
         prompt: &dyn Prompt,
     ) -> Result<String> {
         prompt.notify(Notice::Confirm("compare the address on the Trezor, then confirm".into()));
-        let r = self.dev.get_address(path, input_type(script), self.info.network, true).map_err(map)?;
+        let r =
+            self.dev.get_address(path, input_type(script), self.info.network, true).map_err(map)?;
         let address = drive(r, prompt)?;
         prompt.notify(Notice::Working);
         Ok(address.to_string())
@@ -134,13 +141,14 @@ impl Signer for Tz {
             progress = drive(progress.ack_msg(ack).map_err(map)?, prompt)?;
         }
         for (i, der) in sigs {
-            let input = psbt
-                .inputs
-                .get_mut(i)
-                .ok_or_else(|| Error::Protocol(format!("signature for input {i} which does not exist")))?;
+            let input = psbt.inputs.get_mut(i).ok_or_else(|| {
+                Error::Protocol(format!("signature for input {i} which does not exist"))
+            })?;
             // The device signs with the one key the PSBT names for the input.
             let Some((pubkey, _)) = input.bip32_derivation.iter().next() else {
-                return Err(Error::Psbt(format!("input {i} has no key path to attach the signature to")));
+                return Err(Error::Psbt(format!(
+                    "input {i} has no key path to attach the signature to"
+                )));
             };
             let signature = bitcoin::secp256k1::ecdsa::Signature::from_der(&der)
                 .map_err(|e| Error::Protocol(format!("bad signature from the Trezor: {e}")))?;
@@ -189,7 +197,10 @@ fn input_type(s: Script) -> InputScriptType {
 }
 
 /// Answer whatever the device asks until it gives the result.
-fn drive<T, R: TrezorMessage>(mut resp: TrezorResponse<'_, T, R>, prompt: &dyn Prompt) -> Result<T> {
+fn drive<T, R: TrezorMessage>(
+    mut resp: TrezorResponse<'_, T, R>,
+    prompt: &dyn Prompt,
+) -> Result<T> {
     loop {
         if prompt.cancelled() {
             return Err(Error::cancelled());
@@ -227,14 +238,22 @@ fn drive<T, R: TrezorMessage>(mut resp: TrezorResponse<'_, T, R>, prompt: &dyn P
 fn failure(code: FailureType, message: &str) -> Error {
     match code {
         FailureType::Failure_ActionCancelled | FailureType::Failure_PinCancelled => {
-            Error::Declined(if message.is_empty() { "cancelled on the Trezor".into() } else { message.into() })
+            Error::Declined(if message.is_empty() {
+                "cancelled on the Trezor".into()
+            } else {
+                message.into()
+            })
         }
-        FailureType::Failure_PinInvalid | FailureType::Failure_PinExpected | FailureType::Failure_PinMismatch => {
+        FailureType::Failure_PinInvalid
+        | FailureType::Failure_PinExpected
+        | FailureType::Failure_PinMismatch => {
             Error::Locked(if message.is_empty() { "wrong PIN".into() } else { message.into() })
         }
         FailureType::Failure_NotInitialized => Error::Uninitialised,
         FailureType::Failure_Busy => Error::Busy("the Trezor is busy".into()),
-        FailureType::Failure_DataError | FailureType::Failure_ProcessError => Error::Psbt(message.into()),
+        FailureType::Failure_DataError | FailureType::Failure_ProcessError => {
+            Error::Psbt(message.into())
+        }
         _ => Error::Protocol(format!("{code:?}: {message}")),
     }
 }
@@ -246,12 +265,16 @@ fn map(e: trezor_client::Error) -> Error {
         E::FailureResponse(f) => failure(f.code(), f.message()),
         E::UnsupportedNetwork => Error::Unsupported("the Trezor does not know this network".into()),
         E::InvalidPsbt(m) => Error::Psbt(m),
-        E::PsbtMissingInputTx(h) => Error::Psbt(format!("the PSBT lacks the full transaction {h} that an input spends, which the Trezor requires")),
+        E::PsbtMissingInputTx(h) => Error::Psbt(format!(
+            "the PSBT lacks the full transaction {h} that an input spends, which the Trezor requires"
+        )),
         E::TransportConnect(t) => {
             let m = t.to_string();
             let low = m.to_lowercase();
             if low.contains("access") || low.contains("denied") || low.contains("permission") {
-                Error::Busy(format!("{m}; on Linux install 51-trezor.rules, replug, and close Trezor Suite"))
+                Error::Busy(format!(
+                    "{m}; on Linux install 51-trezor.rules, replug, and close Trezor Suite"
+                ))
             } else if low.contains("busy") {
                 Error::Busy(format!("{m}; close Trezor Suite or any other program using it"))
             } else {

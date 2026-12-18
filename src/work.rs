@@ -28,10 +28,16 @@ pub enum Event {
 }
 
 pub enum Outcome {
-    Identified { info: Info, xpub: Xpub },
+    Identified {
+        info: Info,
+        xpub: Xpub,
+    },
     Address(String),
     Signed(Psbt),
-    Message { address: String, signature: String },
+    Message {
+        address: String,
+        signature: String,
+    },
     Scanned(PathBuf, Box<FullScanResponse<KeychainKind>>, crate::net::Report),
     /// Addresses checked so far in a running sync.
     Progress(usize),
@@ -47,10 +53,21 @@ pub enum Outcome {
 /// What to do once the device is open and is the right one.
 pub enum Op {
     /// Read the account key the wallet is made from.
-    Identify { script: Script, account: u32 },
-    Show { script: Script, path: DerivationPath },
+    Identify {
+        script: Script,
+        account: u32,
+    },
+    Show {
+        script: Script,
+        path: DerivationPath,
+    },
     Sign(Psbt),
-    Message { script: Script, path: DerivationPath, address: String, text: String },
+    Message {
+        script: Script,
+        path: DerivationPath,
+        address: String,
+        text: String,
+    },
 }
 
 #[derive(Clone)]
@@ -110,8 +127,10 @@ pub fn hub(ctx: &egui::Context, pin_file: Option<PathBuf>) -> (Hub, Inbox) {
 pub type Pins = Arc<Mutex<std::collections::HashMap<String, String>>>;
 
 pub fn load_pins(file: Option<&Path>) -> Pins {
-    let map: std::collections::HashMap<String, String> =
-        file.and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let map: std::collections::HashMap<String, String> = file
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
     if !map.is_empty() {
         tracing::debug!(servers = map.len(), "the server pins were read");
     }
@@ -120,7 +139,8 @@ pub fn load_pins(file: Option<&Path>) -> Pins {
 
 pub fn save_pins(pins: &Pins, file: Option<&Path>) {
     let Some(f) = file else { return };
-    let guard: MutexGuard<'_, std::collections::HashMap<String, String>> = pins.lock().unwrap_or_else(|e| e.into_inner());
+    let guard: MutexGuard<'_, std::collections::HashMap<String, String>> =
+        pins.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(t) = serde_json::to_string_pretty(&*guard) else { return };
     if let Err(e) = std::fs::write(f, t) {
         tracing::warn!(why = %crate::redact::text(&e.to_string()), "the server pins could not be written");
@@ -191,7 +211,12 @@ impl Hub {
         let link = Link { id, hub: self.clone(), cancel };
         std::thread::spawn(move || {
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&link)))
-                .unwrap_or_else(|_| Outcome::Failed("something went wrong inside the app, see the terminal it was started from".into()));
+                .unwrap_or_else(|_| {
+                    Outcome::Failed(
+                        "something went wrong inside the app, see the terminal it was started from"
+                            .into(),
+                    )
+                });
             link.send(Event::Done(id, outcome));
         });
     }
@@ -302,8 +327,20 @@ impl Hub {
         crate::work::save_pins(&self.pins, self.pin_file.as_deref());
     }
 
-    fn pool(&self, servers: Vec<crate::net::servers::Server>, network: Network, salt: &[u8], parallel: usize) -> Result<crate::net::Pool, String> {
-        let r = self.rt.block_on(crate::net::Pool::connect(servers, network, salt, parallel, self.pins.clone()));
+    fn pool(
+        &self,
+        servers: Vec<crate::net::servers::Server>,
+        network: Network,
+        salt: &[u8],
+        parallel: usize,
+    ) -> Result<crate::net::Pool, String> {
+        let r = self.rt.block_on(crate::net::Pool::connect(
+            servers,
+            network,
+            salt,
+            parallel,
+            self.pins.clone(),
+        ));
         self.save_pins();
         r
     }
@@ -323,11 +360,23 @@ impl Hub {
             };
             tracing::info!(servers = count, network = %network_name, "the servers were reached");
             let progress = |n| link.send(Event::Progress(id, n));
-            let r = hub.rt.block_on(pool.scan(job.request, crate::engine::GAP, job.known, job.anchored, job.floor, progress));
+            let r = hub.rt.block_on(pool.scan(
+                job.request,
+                crate::engine::GAP,
+                job.known,
+                job.anchored,
+                job.floor,
+                progress,
+            ));
             let report = pool.report.lock().unwrap_or_else(|e| e.into_inner()).clone();
             match r {
                 Ok(r) => {
-                    t.done(format!("{} addresses, {} with a proof, {} operators", report.addresses, report.verified, report.spread.len()));
+                    t.done(format!(
+                        "{} addresses, {} with a proof, {} operators",
+                        report.addresses,
+                        report.verified,
+                        report.spread.len()
+                    ));
                     Outcome::Scanned(job.file, Box::new(r), report)
                 }
                 Err(e) => {
@@ -386,7 +435,15 @@ impl Hub {
     /// `hint` is the script of an input, so the transaction goes to the operator that already
     /// knows that address.
     #[allow(clippy::too_many_arguments)]
-    pub fn broadcast(&self, id: u64, servers: Vec<crate::net::servers::Server>, network: Network, salt: Vec<u8>, tx: Transaction, hint: bdk_wallet::bitcoin::ScriptBuf) {
+    pub fn broadcast(
+        &self,
+        id: u64,
+        servers: Vec<crate::net::servers::Server>,
+        network: Network,
+        salt: Vec<u8>,
+        tx: Transaction,
+        hint: bdk_wallet::bitcoin::ScriptBuf,
+    ) {
         let hub = self.clone();
         self.spawn(id, Cancel::default(), move |_| {
             let t = crate::logging::Took::new("broadcast");

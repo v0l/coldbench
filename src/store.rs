@@ -1,6 +1,6 @@
+use crate::units::Unit;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use crate::units::Unit;
 
 pub const FILE: &str = "config.json";
 pub const SEED: &str = "config.seed.json";
@@ -112,7 +112,9 @@ impl Store {
     pub fn open(dir: &Path) -> Store {
         let path = dir.join(FILE);
         let s = Self::at(&path);
-        if s.seeded && let Err(e) = write(&path, &s.settings) {
+        if s.seeded
+            && let Err(e) = write(&path, &s.settings)
+        {
             tracing::warn!(why = %crate::redact::text(&e), "the settings seed could not be written into the store");
         }
         s
@@ -154,11 +156,15 @@ impl Store {
 
     pub fn get(&self, key: &str) -> Result<serde_json::Value, String> {
         let value = serde_json::to_value(&self.settings).map_err(|e| e.to_string())?;
-        value.get(key).cloned().ok_or_else(|| format!("no setting called {key}, one of: {}", keys().join(", ")))
+        value
+            .get(key)
+            .cloned()
+            .ok_or_else(|| format!("no setting called {key}, one of: {}", keys().join(", ")))
     }
 
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
-        let parsed: serde_json::Value = serde_json::from_str(value).map_err(|_| "that is not JSON, write true, false, a number or \"text\"".to_string())?;
+        let parsed: serde_json::Value = serde_json::from_str(value)
+            .map_err(|_| "that is not JSON, write true, false, a number or \"text\"".to_string())?;
         if !known(key) {
             return Err(format!("no setting called {key}, one of: {}", keys().join(", ")));
         }
@@ -173,16 +179,21 @@ impl Store {
     }
 
     pub fn import(&mut self, text: &str) -> Result<usize, String> {
-        let came: BTreeMap<String, serde_json::Value> = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let came: BTreeMap<String, serde_json::Value> =
+            serde_json::from_str(text).map_err(|e| e.to_string())?;
         let unknown: Vec<String> = came.keys().filter(|k| !known(k)).cloned().collect();
         if !unknown.is_empty() {
-            return Err(format!("these are not settings: {}, nothing was changed", unknown.join(", ")));
+            return Err(format!(
+                "these are not settings: {}, nothing was changed",
+                unknown.join(", ")
+            ));
         }
         let mut whole = serde_json::to_value(self.settings.clone()).map_err(|e| e.to_string())?;
         for (k, v) in came {
             whole[k] = v;
         }
-        self.settings = serde_json::from_value(whole).map_err(|e| format!("those settings do not fit: {e}"))?;
+        self.settings =
+            serde_json::from_value(whole).map_err(|e| format!("those settings do not fit: {e}"))?;
         write(&self.path, &self.settings)?;
         Ok(keys().len())
     }

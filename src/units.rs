@@ -69,7 +69,8 @@ impl Unit {
 
     /// Read what a person typed. `None` for nothing, nonsense, or more precision than a satoshi.
     pub fn parse(self, text: &str) -> Option<u64> {
-        let t: String = text.chars().filter(|c| !c.is_whitespace() && *c != ',' && *c != '_').collect();
+        let t: String =
+            text.chars().filter(|c| !c.is_whitespace() && *c != ',' && *c != '_').collect();
         if t.is_empty() {
             return None;
         }
@@ -138,7 +139,8 @@ pub fn fiat(sats: i64, price: f64, code: &str) -> String {
 /// The satoshis that `typed` of a currency buys at `price` per bitcoin, to the nearest one.
 /// `None` for nothing, nonsense or a negative.
 pub fn sats_for(typed: &str, price: f64) -> Option<u64> {
-    let t: String = typed.chars().filter(|c| !c.is_whitespace() && *c != ',' && *c != '_').collect();
+    let t: String =
+        typed.chars().filter(|c| !c.is_whitespace() && *c != ',' && *c != '_').collect();
     if t.contains('-') {
         return None;
     }

@@ -86,7 +86,9 @@ pub fn public(network: Network) -> Vec<Server> {
             S::esplora("https://blockstream.info/testnet/api", "blockstream"),
             S::electrum("electrum.blockstream.info:60002", "blockstream"),
         ],
-        Network::Testnet4 => vec![S::esplora("https://mempool.space/testnet4/api", "mempool.space")],
+        Network::Testnet4 => {
+            vec![S::esplora("https://mempool.space/testnet4/api", "mempool.space")]
+        }
         Network::Signet => vec![S::esplora("https://mempool.space/signet/api", "mempool.space")],
         _ => vec![S::esplora("http://127.0.0.1:3002", "local")],
     }
@@ -109,10 +111,17 @@ mod tests {
 
     #[test]
     fn every_network_has_a_server_and_mainnet_has_many_operators() {
-        for n in [Network::Bitcoin, Network::Testnet, Network::Testnet4, Network::Signet, Network::Regtest] {
+        for n in [
+            Network::Bitcoin,
+            Network::Testnet,
+            Network::Testnet4,
+            Network::Signet,
+            Network::Regtest,
+        ] {
             assert!(!public(n).is_empty());
         }
-        let mut ops: Vec<String> = public(Network::Bitcoin).into_iter().map(|s| s.operator).collect();
+        let mut ops: Vec<String> =
+            public(Network::Bitcoin).into_iter().map(|s| s.operator).collect();
         ops.sort();
         ops.dedup();
         assert!(ops.len() >= 8);

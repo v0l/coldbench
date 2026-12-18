@@ -22,7 +22,15 @@ const SEED: &str = "5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da
 
 fn cli(args: &[&str]) -> String {
     let out = Command::new("docker")
-        .args(["exec", "coldbench-regtest-bitcoind", "bitcoin-cli", "-regtest", "-rpcuser=u", "-rpcpassword=p", "-rpcwallet=miner"])
+        .args([
+            "exec",
+            "coldbench-regtest-bitcoind",
+            "bitcoin-cli",
+            "-regtest",
+            "-rpcuser=u",
+            "-rpcpassword=p",
+            "-rpcwallet=miner",
+        ])
         .args(args)
         .output()
         .expect("docker runs");
@@ -36,7 +44,10 @@ fn mine(n: u32) {
 }
 
 fn seed() -> Xpriv {
-    let bytes: Vec<u8> = (0..SEED.len()).step_by(2).map(|i| u8::from_str_radix(&SEED[i..i + 2], 16).unwrap()).collect();
+    let bytes: Vec<u8> = (0..SEED.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&SEED[i..i + 2], 16).unwrap())
+        .collect();
     Xpriv::new_master(Network::Regtest, &bytes).unwrap()
 }
 
@@ -44,12 +55,26 @@ fn seed() -> Xpriv {
 /// until it has the node's height and every transaction in the node's mempool.
 fn settle() {
     let get = |path: &str| {
-        Command::new("curl").args(["-s", "-m", "5", &format!("http://127.0.0.1:3002{path}")]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default()
+        Command::new("curl")
+            .args(["-s", "-m", "5", &format!("http://127.0.0.1:3002{path}")])
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
     };
     for _ in 0..60 {
         let height = cli(&["getblockcount"]);
-        let pool: usize = cli(&["getmempoolinfo"]).split("\"size\":").nth(1).and_then(|r| r.split(',').next()).and_then(|n| n.trim().parse().ok()).unwrap_or(0);
-        let seen: usize = get("/mempool").split("\"count\":").nth(1).and_then(|r| r.split(',').next()).and_then(|n| n.trim().parse().ok()).unwrap_or(usize::MAX);
+        let pool: usize = cli(&["getmempoolinfo"])
+            .split("\"size\":")
+            .nth(1)
+            .and_then(|r| r.split(',').next())
+            .and_then(|n| n.trim().parse().ok())
+            .unwrap_or(0);
+        let seen: usize = get("/mempool")
+            .split("\"count\":")
+            .nth(1)
+            .and_then(|r| r.split(',').next())
+            .and_then(|n| n.trim().parse().ok())
+            .unwrap_or(usize::MAX);
         if get("/blocks/tip/height") == height && seen == pool {
             return;
         }
@@ -61,7 +86,13 @@ fn settle() {
 fn sync(rt: &tokio::runtime::Runtime, a: &mut Account) {
     settle();
     let pool = rt
-        .block_on(Pool::connect(a.meta.servers(), Network::Regtest, a.meta.salt.as_bytes(), 4, Pins::default()))
+        .block_on(Pool::connect(
+            a.meta.servers(),
+            Network::Regtest,
+            a.meta.salt.as_bytes(),
+            4,
+            Pins::default(),
+        ))
         .expect("the regtest Esplora server is up on 127.0.0.1:3002");
     let (known, anchored, floor) = a.known();
     let r = rt.block_on(pool.scan(a.scan_request(), GAP, known, anchored, floor, |_| {})).unwrap();
@@ -70,7 +101,12 @@ fn sync(rt: &tokio::runtime::Runtime, a: &mut Account) {
 
 /// Esplora's address index trails the node by a few seconds, more after a replacement, so sync
 /// again until the wallet shows what the node already has, for up to half a minute.
-fn sync_until(rt: &tokio::runtime::Runtime, a: &mut Account, what: &str, done: impl Fn(&Account) -> bool) {
+fn sync_until(
+    rt: &tokio::runtime::Runtime,
+    a: &mut Account,
+    what: &str,
+    done: impl Fn(&Account) -> bool,
+) {
     for _ in 0..30 {
         sync(rt, a);
         if done(a) {
@@ -85,7 +121,13 @@ fn sign_and_send(rt: &tokio::runtime::Runtime, a: &Account, mut psbt: Psbt) -> T
     psbt.sign(&seed(), &Secp256k1::new()).map_err(|e| format!("{:?}", e.1)).unwrap();
     let tx = a.finalize(&psbt).unwrap();
     let pool = rt
-        .block_on(Pool::connect(a.meta.servers(), Network::Regtest, a.meta.salt.as_bytes(), 4, Pins::default()))
+        .block_on(Pool::connect(
+            a.meta.servers(),
+            Network::Regtest,
+            a.meta.salt.as_bytes(),
+            4,
+            Pins::default(),
+        ))
         .unwrap();
     rt.block_on(pool.broadcast(&tx, &a.first_input_script(&tx))).unwrap()
 }
@@ -99,7 +141,9 @@ fn a_payment_confirms_and_a_fee_bump_replaces_it() {
     let m = seed();
     // A account number of its own each run, so a rerun, or the demo wallet on the same chain,
     // never leaves coins on the addresses this one starts with.
-    let account = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() % 1_000_000) as u32;
+    let account =
+        (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+            % 1_000_000) as u32;
     let path = hww::account_path(Script::Native, Network::Regtest, account);
     let dir = std::env::temp_dir().join(format!("coldbench-regtest-{}", std::process::id()));
     let meta = Meta {
@@ -127,7 +171,11 @@ fn a_payment_confirms_and_a_fee_bump_replaces_it() {
     cli(&["sendtoaddress", &here, "1.0"]);
     sync(&rt, &mut a);
     let b = a.balance();
-    assert_eq!((b.confirmed, b.incoming), (0, 100_000_000), "an arriving payment is incoming, not yet confirmed");
+    assert_eq!(
+        (b.confirmed, b.incoming),
+        (0, 100_000_000),
+        "an arriving payment is incoming, not yet confirmed"
+    );
     mine(1);
     sync(&rt, &mut a);
     let b = a.balance();
@@ -158,12 +206,17 @@ fn a_payment_confirms_and_a_fee_bump_replaces_it() {
     assert_ne!(first, second);
     sync_until(&rt, &mut a, "the replacement", |a| a.txs().iter().any(|r| r.txid == second));
     let rows = a.txs();
-    assert!(rows.iter().any(|r| r.txid == second && r.height.is_none()), "the replacement is pending");
+    assert!(
+        rows.iter().any(|r| r.txid == second && r.height.is_none()),
+        "the replacement is pending"
+    );
     assert!(!rows.iter().any(|r| r.txid == first), "the replaced one is dropped from the wallet");
 
     // And it confirms.
     mine(1);
-    sync_until(&rt, &mut a, "the confirmation", |a| a.txs().iter().any(|r| r.txid == second && r.height.is_some()));
+    sync_until(&rt, &mut a, "the confirmation", |a| {
+        a.txs().iter().any(|r| r.txid == second && r.height.is_some())
+    });
     let row = a.txs().into_iter().find(|r| r.txid == second).unwrap();
     assert_eq!(row.confirmations, 1);
     assert!(!Account::can_bump(&row), "a confirmed payment cannot be bumped");
@@ -178,7 +231,9 @@ fn a_whole_session_writes_within_the_remeasured_burst() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let secp = Secp256k1::new();
     let m = seed();
-    let account = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() % 1_000_000) as u32;
+    let account =
+        (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs()
+            % 1_000_000) as u32;
     let path = hww::account_path(Script::Native, Network::Regtest, account);
     let dir = std::env::temp_dir().join(format!("coldbench-burst-{}", std::process::id()));
     let meta = Meta {
@@ -225,16 +280,28 @@ fn a_whole_session_writes_within_the_remeasured_burst() {
     let wrote = logging::measure(&data);
     let remembered = logging::measured(&data);
     let minutes = started.elapsed().as_secs() / 60;
-    println!("a session wrote {wrote} bytes in {minutes} min, the remembered burst is {remembered:?}");
+    println!(
+        "a session wrote {wrote} bytes in {minutes} min, the remembered burst is {remembered:?}"
+    );
     logging::remember(&data, wrote.max(8192)).unwrap();
     let final_burst = logging::measured(&data).unwrap();
     match remembered {
-        Some(at) => assert!(wrote <= at.saturating_mul(2), "this run wrote {wrote}, more than twice the remembered burst {at}"),
+        Some(at) => assert!(
+            wrote <= at.saturating_mul(2),
+            "this run wrote {wrote}, more than twice the remembered burst {at}"
+        ),
         None => assert!(wrote > 0, "nothing was written at all, the session did not log"),
     }
-    assert!(wrote <= final_burst.saturating_mul(2), "the remembered burst is too small for this run");
+    assert!(
+        wrote <= final_burst.saturating_mul(2),
+        "the remembered burst is too small for this run"
+    );
     let block = logging::block_size(data.join("log"));
-    assert_eq!(logging::roll_at_bytes(&data), final_burst.next_multiple_of(block).max(block), "the roll is the burst on the block size");
+    assert_eq!(
+        logging::roll_at_bytes(&data),
+        final_burst.next_multiple_of(block).max(block),
+        "the roll is the burst on the block size"
+    );
     drop(log);
     std::fs::remove_dir_all(&dir).ok();
 }

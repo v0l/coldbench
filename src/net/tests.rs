@@ -18,8 +18,10 @@ fn pool_of(ops: &[&str]) -> Pool {
 #[test]
 fn a_real_merkle_proof_leads_to_its_block() {
     let header: Header = deserialize_hex(H170).unwrap();
-    let txid: Txid = "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16".parse().unwrap();
-    let sib: Txid = "b1fea52486ce0c62bb442b530a3f0132b826c74e473d1f2c220bfa78111c5082".parse().unwrap();
+    let txid: Txid =
+        "f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16".parse().unwrap();
+    let sib: Txid =
+        "b1fea52486ce0c62bb442b530a3f0132b826c74e473d1f2c220bfa78111c5082".parse().unwrap();
     assert_eq!(merkle_root(txid, &[sib], 1), header.merkle_root);
     assert_ne!(merkle_root(txid, &[sib], 0), header.merkle_root, "the wrong side does not");
     assert!(check_work(&header, Network::Testnet).is_ok());
@@ -56,7 +58,9 @@ fn another_salt_gives_another_split() {
     let a = pool_of(&["a", "b", "c", "d"]);
     let mut b = pool_of(&["a", "b", "c", "d"]);
     b.salt = b"other".to_vec();
-    let differ = (0..200u32).filter(|i| a.ranking(&i.to_le_bytes())[0] != b.ranking(&i.to_le_bytes())[0]).count();
+    let differ = (0..200u32)
+        .filter(|i| a.ranking(&i.to_le_bytes())[0] != b.ranking(&i.to_le_bytes())[0])
+        .count();
     assert!(differ > 100, "{differ}");
 }
 
@@ -98,16 +102,29 @@ mod live {
         let xpub = "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V";
         let fp = "73c5da0a";
         let desc = |c: u32| format!("wpkh([{fp}/84'/0'/0']{xpub}/{c}/*)");
-        let make = || bdk_wallet::Wallet::create(desc(0), desc(1)).network(Network::Bitcoin).create_wallet_no_persist().unwrap();
+        let make = || {
+            bdk_wallet::Wallet::create(desc(0), desc(1))
+                .network(Network::Bitcoin)
+                .create_wallet_no_persist()
+                .unwrap()
+        };
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let pool = rt
-            .block_on(Pool::connect(servers::public(Network::Bitcoin), Network::Bitcoin, b"test", 12, Pins::default()))
+            .block_on(Pool::connect(
+                servers::public(Network::Bitcoin),
+                Network::Bitcoin,
+                b"test",
+                12,
+                Pins::default(),
+            ))
             .unwrap();
         println!("{} servers, {} operators", pool.backends.len(), pool.operators());
         let mut split = make();
         let req = split.start_full_scan().build();
-        let r = rt.block_on(pool.scan(req, 20, HashSet::new(), HashSet::new(), BTreeMap::new(), |_| {})).unwrap();
+        let r = rt
+            .block_on(pool.scan(req, 20, HashSet::new(), HashSet::new(), BTreeMap::new(), |_| {}))
+            .unwrap();
         split.apply_update(r).unwrap();
         println!("{:#?}", pool.report.lock().unwrap());
 
@@ -124,8 +141,19 @@ mod live {
         let (a, b) = (txids(&split), txids(&one));
         let only_split: Vec<_> = a.iter().filter(|t| !b.contains(t)).collect();
         let only_one: Vec<_> = b.iter().filter(|t| !a.contains(t)).collect();
-        println!("split {} one {}; only split {:?}; only one {:?}", a.len(), b.len(), only_split, only_one);
-        let idx = |w: &bdk_wallet::Wallet| (w.spk_index().last_revealed_index(bdk_wallet::KeychainKind::External), w.spk_index().last_revealed_index(bdk_wallet::KeychainKind::Internal));
+        println!(
+            "split {} one {}; only split {:?}; only one {:?}",
+            a.len(),
+            b.len(),
+            only_split,
+            only_one
+        );
+        let idx = |w: &bdk_wallet::Wallet| {
+            (
+                w.spk_index().last_revealed_index(bdk_wallet::KeychainKind::External),
+                w.spk_index().last_revealed_index(bdk_wallet::KeychainKind::Internal),
+            )
+        };
         println!("revealed split {:?} one {:?}", idx(&split), idx(&one));
         // The split scan works in batches of 20 and finishes the batch it is in, so it can look
         // a little past a gap of 20 and find more; it must never find less.

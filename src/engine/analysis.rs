@@ -225,11 +225,13 @@ pub fn fingerprint_change_index(tx: &Transaction, prevouts: &[TxOut]) -> Option<
         }
     }
     let ins: HashSet<&ScriptBuf> = prevouts.iter().map(|p| &p.script_pubkey).collect();
-    let shared: Vec<usize> = (0..tx.output.len()).filter(|&i| ins.contains(&tx.output[i].script_pubkey)).collect();
+    let shared: Vec<usize> =
+        (0..tx.output.len()).filter(|&i| ins.contains(&tx.output[i].script_pubkey)).collect();
     if shared.len() == 1 {
         return Some(shared[0]);
     }
-    let odd: Vec<usize> = (0..tx.output.len()).filter(|&i| tx.output[i].value.to_sat() % 100 != 0).collect();
+    let odd: Vec<usize> =
+        (0..tx.output.len()).filter(|&i| tx.output[i].value.to_sat() % 100 != 0).collect();
     (odd.len() == 1).then(|| odd[0])
 }
 
@@ -398,7 +400,9 @@ impl ChangeWhy {
     pub fn text(self) -> &'static str {
         match self {
             ChangeWhy::BackToInput => "it goes back to an input address",
-            ChangeWhy::SameTypeAsInputs => "it has the same address type as the inputs and the other output does not",
+            ChangeWhy::SameTypeAsInputs => {
+                "it has the same address type as the inputs and the other output does not"
+            }
             ChangeWhy::OtherIsRound => "the other output is a round amount",
         }
     }
@@ -414,7 +418,11 @@ pub fn likely_change(tx: &Transaction, prevouts: &[TxOut]) -> Option<(usize, Cha
         return None;
     }
     let in_scripts: HashSet<&ScriptBuf> = prevouts.iter().map(|p| &p.script_pubkey).collect();
-    let back: Vec<usize> = outs.iter().copied().filter(|&i| in_scripts.contains(&tx.output[i].script_pubkey)).collect();
+    let back: Vec<usize> = outs
+        .iter()
+        .copied()
+        .filter(|&i| in_scripts.contains(&tx.output[i].script_pubkey))
+        .collect();
     if back.len() == 1 {
         return Some((back[0], ChangeWhy::BackToInput));
     }
@@ -425,12 +433,15 @@ pub fn likely_change(tx: &Transaction, prevouts: &[TxOut]) -> Option<(usize, Cha
     let same: Vec<usize> = outs
         .iter()
         .copied()
-        .filter(|&i| in_kinds.len() == 1 && in_kinds.contains(&ScriptKind::of(&tx.output[i].script_pubkey)))
+        .filter(|&i| {
+            in_kinds.len() == 1 && in_kinds.contains(&ScriptKind::of(&tx.output[i].script_pubkey))
+        })
         .collect();
     if same.len() == 1 {
         return Some((same[0], ChangeWhy::SameTypeAsInputs));
     }
-    let round: Vec<usize> = outs.iter().copied().filter(|&i| tx.output[i].value.to_sat() % 100_000 == 0).collect();
+    let round: Vec<usize> =
+        outs.iter().copied().filter(|&i| tx.output[i].value.to_sat() % 100_000 == 0).collect();
     if round.len() == 1 {
         let other = *outs.iter().find(|&&i| i != round[0]).expect("two outputs");
         return Some((other, ChangeWhy::OtherIsRound));
@@ -466,10 +477,8 @@ pub fn is_coinjoin(tx: &Transaction, prevouts: &[TxOut]) -> bool {
         return false;
     }
     const ORD: [u8; 6] = [0x00, 0x63, 0x03, 0x6f, 0x72, 0x64];
-    let inscription = tx
-        .input
-        .iter()
-        .any(|i| i.witness.iter().any(|w| w.windows(ORD.len()).any(|x| x == ORD)));
+    let inscription =
+        tx.input.iter().any(|i| i.witness.iter().any(|w| w.windows(ORD.len()).any(|x| x == ORD)));
     !inscription
 }
 
@@ -485,7 +494,8 @@ pub fn is_stonewall_shape(tx: &Transaction) -> bool {
 }
 
 pub fn payout_shape(tx: &Transaction, threshold: usize) -> Option<usize> {
-    let outs: Vec<ScriptKind> = output_kinds(tx).into_iter().filter(|k| *k != ScriptKind::OpReturn).collect();
+    let outs: Vec<ScriptKind> =
+        output_kinds(tx).into_iter().filter(|k| *k != ScriptKind::OpReturn).collect();
     let kinds: HashSet<ScriptKind> = outs.iter().copied().collect();
     (outs.len() > threshold && kinds.len() >= 2).then_some(outs.len())
 }
@@ -496,14 +506,24 @@ pub fn peel_chain_length(chain: &[(Transaction, Vec<TxOut>)]) -> usize {
         if tx.output.len() != 2 || tx.input.len() > 2 || is_coinjoin(tx, prevouts) {
             break;
         }
-        let big = tx.output.iter().enumerate().max_by_key(|(_, o)| o.value).map(|(i, _)| i).expect("two outputs");
+        let big = tx
+            .output
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, o)| o.value)
+            .map(|(i, _)| i)
+            .expect("two outputs");
         let small = tx.output[1 - big].value.to_sat();
         if small * 5 > tx.output[big].value.to_sat() {
             break;
         }
         if let Some((next, _)) = chain.get(i + 1) {
             let txid = tx.compute_txid();
-            if !next.input.iter().any(|n| n.previous_output.txid == txid && n.previous_output.vout as usize == big) {
+            if !next
+                .input
+                .iter()
+                .any(|n| n.previous_output.txid == txid && n.previous_output.vout as usize == big)
+            {
                 break;
             }
         }
@@ -548,7 +568,11 @@ pub fn review(s: &Subject) -> Vec<Finding> {
     let own_output = |i: usize| s.own_outputs.get(i).copied().unwrap_or(false);
 
     if is_coinjoin(tx, s.prevouts) {
-        out.push(finding(Severity::Good, "it looks like a coinjoin, so inputs are not assumed to share an owner", None));
+        out.push(finding(
+            Severity::Good,
+            "it looks like a coinjoin, so inputs are not assumed to share an owner",
+            None,
+        ));
     } else if is_stonewall_shape(tx) {
         out.push(finding(
             Severity::Good,
@@ -586,21 +610,31 @@ pub fn review(s: &Subject) -> Vec<Finding> {
             format!("wallet fingerprint: indistinguishable from {}", f.names()),
             None,
         )),
-        Some(f) => out.push(finding(Severity::Notice, format!("wallet fingerprint narrows to {}", f.names()), None)),
+        Some(f) => out.push(finding(
+            Severity::Notice,
+            format!("wallet fingerprint narrows to {}", f.names()),
+            None,
+        )),
         None => {}
     }
 
-    let labelled: BTreeSet<&str> = s.input_labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let labelled: BTreeSet<&str> =
+        s.input_labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
     if labelled.len() > 1 && !is_coinjoin(tx, s.prevouts) {
         let names: Vec<&str> = labelled.into_iter().collect();
         out.push(finding(
             Severity::Warning,
-            format!("the inputs join coins labelled {}: spending them together shows one owner", names.join(", ")),
+            format!(
+                "the inputs join coins labelled {}: spending them together shows one owner",
+                names.join(", ")
+            ),
             Some("use coins from one source"),
         ));
     }
 
-    let payments: Vec<usize> = (0..tx.output.len()).filter(|&i| !own_output(i) && !tx.output[i].script_pubkey.is_op_return()).collect();
+    let payments: Vec<usize> = (0..tx.output.len())
+        .filter(|&i| !own_output(i) && !tx.output[i].script_pubkey.is_op_return())
+        .collect();
     let changes: Vec<usize> = (0..tx.output.len()).filter(|&i| own_output(i)).collect();
     if !changes.is_empty()
         && !payments.is_empty()
@@ -618,7 +652,10 @@ pub fn review(s: &Subject) -> Vec<Finding> {
         payments.iter().map(|&i| ScriptKind::of(&tx.output[i].script_pubkey)).collect();
     let change_kinds: HashSet<ScriptKind> =
         changes.iter().map(|&i| ScriptKind::of(&tx.output[i].script_pubkey)).collect();
-    if !payment_kinds.is_empty() && !change_kinds.is_empty() && payment_kinds.is_disjoint(&change_kinds) {
+    if !payment_kinds.is_empty()
+        && !change_kinds.is_empty()
+        && payment_kinds.is_disjoint(&change_kinds)
+    {
         out.push(finding(
             Severity::Notice,
             "your change type differs from the payment type, which points at the change",
@@ -628,7 +665,8 @@ pub fn review(s: &Subject) -> Vec<Finding> {
 
     let in_scripts: HashSet<&ScriptBuf> = s.prevouts.iter().map(|p| &p.script_pubkey).collect();
     let reuse = (0..tx.output.len()).any(|i| {
-        in_scripts.contains(&tx.output[i].script_pubkey) || s.reused_outputs.get(i).copied().unwrap_or(false)
+        in_scripts.contains(&tx.output[i].script_pubkey)
+            || s.reused_outputs.get(i).copied().unwrap_or(false)
     });
     if reuse {
         out.push(finding(
@@ -646,7 +684,9 @@ pub const DUST_RISK: u64 = 1_000;
 
 pub fn is_kyc_label(label: &str) -> bool {
     let l = label.to_lowercase();
-    ["kyc", "exchange", "coinbase", "kraken", "binance", "bitstamp", "bitpanda", "strike"].iter().any(|k| l.contains(k))
+    ["kyc", "exchange", "coinbase", "kraken", "binance", "bitstamp", "bitpanda", "strike"]
+        .iter()
+        .any(|k| l.contains(k))
 }
 
 pub fn toxic_change(tx: &Transaction, vout: usize) -> bool {
@@ -674,7 +714,10 @@ pub fn coin_risks(c: &CoinFacts) -> Vec<Finding> {
     if c.address_receipts > 1 {
         out.push(finding(
             Severity::Warning,
-            format!("address reused: it has received {} times, so those payments are linked", c.address_receipts),
+            format!(
+                "address reused: it has received {} times, so those payments are linked",
+                c.address_receipts
+            ),
             Some("spend it apart from other coins and use a fresh address next time"),
         ));
     }
@@ -692,13 +735,18 @@ pub fn coin_risks(c: &CoinFacts) -> Vec<Finding> {
             Some("freeze it, or spend it alone"),
         ));
     }
-    let sources: BTreeSet<&str> = c.parent_labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+    let sources: BTreeSet<&str> =
+        c.parent_labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
     if sources.len() > 1 {
         let kyc = sources.iter().any(|l| is_kyc_label(l));
         let names: Vec<&str> = sources.into_iter().collect();
         out.push(finding(
             if kyc { Severity::Warning } else { Severity::Notice },
-            format!("made by merging coins labelled {}{}", names.join(", "), if kyc { ", one of them a KYC source" } else { "" }),
+            format!(
+                "made by merging coins labelled {}{}",
+                names.join(", "),
+                if kyc { ", one of them a KYC source" } else { "" }
+            ),
             Some("keep sources apart when spending"),
         ));
     }
