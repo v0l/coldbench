@@ -77,7 +77,7 @@ pub fn init(dir: &Path, store_level: Option<LevelFilter>) -> Option<PathBuf> {
         .or_else(|| store.settings().log_level.as_deref().and_then(crate::logging::parse_level));
     let keep = store.settings().log_keep.max(1) as u64;
     let mut filter = match (std::env::var("COLD_BENCH_LOG").ok(), level) {
-        (Some(e), _) => EnvFilter::try_from(e.as_str()).unwrap_or_else(|e| {
+        (Some(e), _) => EnvFilter::try_new(e.as_str()).unwrap_or_else(|e| {
             eprintln!("COLD_BENCH_LOG: {e}");
             EnvFilter::new("info")
         }),

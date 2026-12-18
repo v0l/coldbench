@@ -160,7 +160,7 @@ pub fn wants(argv: &[String]) -> Option<i32> {
             }
         }
     }
-    let Some(cmd) = first else { return None };
+    let cmd = first?;
     if !COMMANDS.contains(&cmd.as_str()) && cmd != "help" {
         eprintln!("coldbench: unknown command {cmd}");
         eprintln!("run `coldbench help` for what there is");

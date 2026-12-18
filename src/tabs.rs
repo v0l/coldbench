@@ -431,11 +431,10 @@ impl App {
             ui.set_max_width(760.0);
             let n = self.send.recipients.len();
             let mut remove = None;
-            for i in 0..n {
+            for (i, r) in self.send.recipients.iter_mut().enumerate().take(n) {
                 let title = if n > 1 { format!("pay to {}", i + 1) } else { "pay to".to_string() };
                 section(ui, &title, "an address and how much it gets", |ui| {
                     let last = i == n - 1;
-                    let r = &mut self.send.recipients[i];
                     row(ui, "address", |ui| {
                         field(ui, &mut r.address, "bc1q...");
                     });

@@ -161,6 +161,33 @@ fn short(t: &Txid) -> String {
     format!("{}...", &s[..8])
 }
 
+pub struct Remote {
+    esplora: super::esplora::Esplora,
+    rt: tokio::runtime::Handle,
+}
+
+impl Remote {
+    pub fn new(url: &str, rt: tokio::runtime::Handle) -> Remote {
+        Remote { esplora: super::esplora::Esplora::new(url), rt }
+    }
+}
+
+impl Lookup for Remote {
+    fn tx(&self, txid: Txid) -> Result<Transaction, String> {
+        self.rt.block_on(self.esplora.tx(txid)).map_err(|e| e.to_string())
+    }
+
+    fn spender(&self, outpoint: OutPoint, _spk: &ScriptBuf) -> Result<Option<Txid>, String> {
+        self.rt
+            .block_on(self.esplora.spender(outpoint.txid, outpoint.vout))
+            .map_err(|e| e.to_string())
+    }
+}
+
+pub fn own_esplora(servers: &[super::servers::Server]) -> Option<&super::servers::Server> {
+    servers.iter().find(|s| s.protocol == super::servers::Protocol::Esplora)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -381,31 +408,4 @@ mod tests {
         let asked = paths.lock().unwrap();
         assert!(!asked.is_empty() && asked.iter().all(|p| p.starts_with("/api/tx/")), "{asked:?}");
     }
-}
-
-pub struct Remote {
-    esplora: super::esplora::Esplora,
-    rt: tokio::runtime::Handle,
-}
-
-impl Remote {
-    pub fn new(url: &str, rt: tokio::runtime::Handle) -> Remote {
-        Remote { esplora: super::esplora::Esplora::new(url), rt }
-    }
-}
-
-impl Lookup for Remote {
-    fn tx(&self, txid: Txid) -> Result<Transaction, String> {
-        self.rt.block_on(self.esplora.tx(txid)).map_err(|e| e.to_string())
-    }
-
-    fn spender(&self, outpoint: OutPoint, _spk: &ScriptBuf) -> Result<Option<Txid>, String> {
-        self.rt
-            .block_on(self.esplora.spender(outpoint.txid, outpoint.vout))
-            .map_err(|e| e.to_string())
-    }
-}
-
-pub fn own_esplora(servers: &[super::servers::Server]) -> Option<&super::servers::Server> {
-    servers.iter().find(|s| s.protocol == super::servers::Protocol::Esplora)
 }

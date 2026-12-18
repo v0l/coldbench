@@ -403,10 +403,9 @@ impl App {
     pub fn save_config(&self) {
         let unit = self.unit;
         let fiat = self.fiat.clone();
-        let last = self
-            .current
-            .map(|i| self.accounts[i].file().file_name().map(|f| f.to_string_lossy().to_string()))
-            .flatten();
+        let last = self.current.and_then(|i| {
+            self.accounts[i].file().file_name().map(|f| f.to_string_lossy().to_string())
+        });
         let path = self.store_path.clone();
         let log_level = self.settings.log_level.clone();
         let parallel = self.settings.parallel;

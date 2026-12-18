@@ -246,38 +246,6 @@ pub fn key(ui: &mut Ui, ends: &[&[End]]) {
     });
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_fee_goes_last_and_only_when_there_is_one() {
-        let (i, o) = ends_of(&[(10, "a".into(), true)], &[(8, "b".into(), Kind::Pay)], Some(2));
-        assert_eq!(i.len(), 1);
-        assert_eq!(o.last().unwrap().kind, Kind::Fee);
-        let (_, o) = ends_of(&[], &[(8, "b".into(), Kind::Pay)], Some(0));
-        assert!(o.iter().all(|e| e.kind != Kind::Fee));
-    }
-
-    #[test]
-    fn a_ribbon_is_a_closed_strip() {
-        let Shape::Mesh(m) =
-            ribbon(pos2(0.0, 0.0), 10.0, pos2(100.0, 50.0), 4.0, Color32::WHITE, 1.0)
-        else {
-            panic!()
-        };
-        assert_eq!(m.vertices.len(), 4 * 29);
-        assert_eq!(m.indices.len(), 18 * 28);
-        assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
-    }
-
-    #[test]
-    fn long_labels_are_clipped() {
-        assert_eq!(clip("abcdef", 10), "abcdef");
-        assert_eq!(clip("abcdefghijkl", 8), "abcde...");
-    }
-}
-
 pub fn history(ui: &mut Ui, g: &crate::engine::graph::History) {
     let columns = g.columns().max(1);
     let mut per_col = vec![0usize; columns];
@@ -316,9 +284,7 @@ pub fn history(ui: &mut Ui, g: &crate::engine::graph::History) {
         let c = at(i);
         let colour = if n.kyc {
             FAULT
-        } else if n.merges > 1 {
-            egui_bench::prelude::WARN
-        } else if n.risks > 0 {
+        } else if n.merges > 1 || n.risks > 0 {
             egui_bench::prelude::WARN
         } else {
             OK
@@ -344,7 +310,7 @@ pub fn history(ui: &mut Ui, g: &crate::engine::graph::History) {
     }
     if let Some(i) = tip {
         let n = &g.nodes[i];
-        let mut line = format!("{}", &n.txid.to_string()[..10]);
+        let mut line = n.txid.to_string()[..10].to_string();
         if n.merges > 1 {
             line.push_str(&format!(", merges {} sources", n.merges));
         }
@@ -372,4 +338,36 @@ pub fn history_key(ui: &mut Ui) {
             ui.add_space(8.0);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fee_goes_last_and_only_when_there_is_one() {
+        let (i, o) = ends_of(&[(10, "a".into(), true)], &[(8, "b".into(), Kind::Pay)], Some(2));
+        assert_eq!(i.len(), 1);
+        assert_eq!(o.last().unwrap().kind, Kind::Fee);
+        let (_, o) = ends_of(&[], &[(8, "b".into(), Kind::Pay)], Some(0));
+        assert!(o.iter().all(|e| e.kind != Kind::Fee));
+    }
+
+    #[test]
+    fn a_ribbon_is_a_closed_strip() {
+        let Shape::Mesh(m) =
+            ribbon(pos2(0.0, 0.0), 10.0, pos2(100.0, 50.0), 4.0, Color32::WHITE, 1.0)
+        else {
+            panic!()
+        };
+        assert_eq!(m.vertices.len(), 4 * 29);
+        assert_eq!(m.indices.len(), 18 * 28);
+        assert!(m.indices.iter().all(|&i| (i as usize) < m.vertices.len()));
+    }
+
+    #[test]
+    fn long_labels_are_clipped() {
+        assert_eq!(clip("abcdef", 10), "abcdef");
+        assert_eq!(clip("abcdefghijkl", 8), "abcde...");
+    }
 }

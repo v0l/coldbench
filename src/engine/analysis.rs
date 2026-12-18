@@ -209,7 +209,7 @@ pub fn follows_bip69(tx: &Transaction) -> (bool, bool) {
 }
 
 pub fn is_round(sats: u64) -> bool {
-    sats % 100_000 == 0
+    sats.is_multiple_of(100_000)
 }
 
 pub fn fingerprint_change_index(tx: &Transaction, prevouts: &[TxOut]) -> Option<usize> {
@@ -230,8 +230,9 @@ pub fn fingerprint_change_index(tx: &Transaction, prevouts: &[TxOut]) -> Option<
     if shared.len() == 1 {
         return Some(shared[0]);
     }
-    let odd: Vec<usize> =
-        (0..tx.output.len()).filter(|&i| tx.output[i].value.to_sat() % 100 != 0).collect();
+    let odd: Vec<usize> = (0..tx.output.len())
+        .filter(|&i| !tx.output[i].value.to_sat().is_multiple_of(100))
+        .collect();
     (odd.len() == 1).then(|| odd[0])
 }
 
@@ -440,8 +441,11 @@ pub fn likely_change(tx: &Transaction, prevouts: &[TxOut]) -> Option<(usize, Cha
     if same.len() == 1 {
         return Some((same[0], ChangeWhy::SameTypeAsInputs));
     }
-    let round: Vec<usize> =
-        outs.iter().copied().filter(|&i| tx.output[i].value.to_sat() % 100_000 == 0).collect();
+    let round: Vec<usize> = outs
+        .iter()
+        .copied()
+        .filter(|&i| tx.output[i].value.to_sat().is_multiple_of(100_000))
+        .collect();
     if round.len() == 1 {
         let other = *outs.iter().find(|&&i| i != round[0]).expect("two outputs");
         return Some((other, ChangeWhy::OtherIsRound));
@@ -676,7 +680,7 @@ pub fn review(s: &Subject) -> Vec<Finding> {
         ));
     }
 
-    out.sort_by(|a, b| b.severity.cmp(&a.severity));
+    out.sort_by_key(|b| std::cmp::Reverse(b.severity));
     out
 }
 
