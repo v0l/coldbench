@@ -1,4 +1,4 @@
-use coldbench::app::{App, Tab};
+use coldbench::app::{App, Pending, Tab};
 use coldbench::demo;
 use egui::epaint::Shape;
 use egui::{Vec2, vec2};
@@ -178,7 +178,14 @@ mod fake_esplora {
     use std::io::{Read, Write};
     use std::sync::{Arc, Mutex};
 
-    pub fn serve(txs: Vec<Transaction>) -> (String, Arc<Mutex<Vec<String>>>) {
+    pub type Gate = Arc<(Mutex<bool>, std::sync::Condvar)>;
+
+    pub fn open(gate: &Gate) {
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+    }
+
+    pub fn serve(txs: Vec<Transaction>, gate: Gate) -> (String, Arc<Mutex<Vec<String>>>) {
         let by_id: HashMap<Txid, Transaction> =
             txs.into_iter().map(|t| (t.compute_txid(), t)).collect();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -193,6 +200,7 @@ mod fake_esplora {
                 let head = String::from_utf8_lossy(&buf[..n]).to_string();
                 let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
                 log.lock().unwrap().push(path.clone());
+                drop(gate.1.wait_while(gate.0.lock().unwrap(), |open| !*open));
                 let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
                 let body = match parts.as_slice() {
                     ["api", "tx", id, "hex"] => {
@@ -294,7 +302,9 @@ fn tracing_from_settings_against_a_fake_server_lands_in_the_transactions_view() 
         value -= 100_500;
         chain.push(tx);
     }
-    let (url, asked) = fake_esplora::serve(chain);
+    let gate: fake_esplora::Gate = Default::default();
+    let (url, asked) = fake_esplora::serve(chain, gate.clone());
+
 
     meta.server = url.clone();
     meta.trace_hops = 4;
@@ -322,12 +332,20 @@ fn tracing_from_settings_against_a_fake_server_lands_in_the_transactions_view() 
     h.run_steps(2);
     h.get_by_label("trace now").click();
     h.run_steps(2);
-    for _ in 0..200 {
-        h.run_steps(2);
-        if h.state().traced.is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(25));
+    while !h.state().pending.values().any(|p| matches!(p, Pending::Trace)) {
+        h.step();
+        std::thread::yield_now();
+    }
+    h.run_steps(16);
+    assert!(h.state().traced.is_none(), "the trace answered before the server did");
+    fake_esplora::open(&gate);
+    while h.state().traced.is_none() {
+        assert!(
+            h.state().pending.values().any(|p| matches!(p, Pending::Trace)),
+            "the trace ended without a result"
+        );
+        h.step();
+        std::thread::yield_now();
     }
     let found = h.state().traced.clone().expect("the trace finished");
     assert!(found.iter().any(|f| f.text.contains("peel chain")), "{found:?}");
