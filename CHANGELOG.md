@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.3.3] - 2026-12-21
+
+- Arch Linux package: the window now starts on a clean install (the package declares the window libraries it loads at run time).
+
 ## [0.3.2] - 2026-12-18
 
 - The log file never holds seed words, keys or passphrases, and rotates in the data folder.
